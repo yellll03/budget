@@ -17,6 +17,7 @@ import { openDatabase } from './db.js';
 export const SESSION_DAYS = 30; // with "Keep me signed in"
 const SHORT_SESSION_DAYS = 1; // without it; the browser also forgets the cookie when it closes
 const DAY = 86_400_000;
+const RESET_HOURS = 24; // how long a password set from a reset link can still be brought to Montra
 const MAX_OPEN_BUDGETS = 100;
 
 // ---------- Passwords ----------
@@ -61,7 +62,8 @@ export function openAccounts(dataDir, today, cloud = null) {
       email         TEXT, -- empty only for accounts made before version 3
       google_id     TEXT, -- set once someone has signed in with Google
       cloud_key     TEXT, -- where this person's records are in Firestore; random, so it can't be guessed or reused
-      reminded_on   TEXT  -- the last day reminders were looked at
+      reminded_on   TEXT, -- the last day reminders were looked at
+      reset_until   INTEGER -- a reset email was sent: until then, a password set from its link is accepted once
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
@@ -79,6 +81,7 @@ export function openAccounts(dataDir, today, cloud = null) {
   if (!columns.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
   if (!columns.includes('google_id')) db.exec('ALTER TABLE users ADD COLUMN google_id TEXT');
   for (const name of ['cloud_key', 'reminded_on']) if (!columns.includes(name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} TEXT`);
+  if (!columns.includes('reset_until')) db.exec('ALTER TABLE users ADD COLUMN reset_until INTEGER');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_id)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email COLLATE NOCASE)');
 
@@ -249,12 +252,31 @@ export function openAccounts(dataDir, today, cloud = null) {
     const passwordHash = await hashPassword(password);
     const user = get('SELECT id FROM users WHERE email = ? COLLATE NOCASE', email);
     if (!user) throw new InputError('No Montra account uses this email address any more.', 404);
-    run('UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, user.id);
+    run('UPDATE users SET password_hash = ?, reset_until = NULL WHERE id = ?', passwordHash, user.id);
     run('DELETE FROM sessions WHERE user_id = ?', user.id);
   }
 
+  const allowReset = (email) => run('UPDATE users SET reset_until = ? WHERE email = ? COLLATE NOCASE', Date.now() + RESET_HOURS * 3_600_000, email);
+
+  /**
+   * Someone opened their reset link, set a password on Firebase's page, and now signs in with it.
+   * That proves the inbox is theirs, so the password becomes their Montra password. Firebase's rules for
+   * passwords are looser, so a weak one is only used as proof, and they choose another.
+   */
+  async function finishReset(user, input, password, provesInbox) {
+    if (!(await provesInbox(user.email, password))) return false;
+    const next = input.new_password === undefined ? password : String(input.new_password);
+    const problem = passwordProblem(next, user);
+    if (problem) throw new InputError(problem, 409, { new_password: problem });
+    const passwordHash = await hashPassword(next);
+    // Only once: a second request with the same proof finds the reset already used.
+    if (!run('UPDATE users SET password_hash = ?, reset_until = NULL WHERE id = ? AND reset_until = ?', passwordHash, user.id, user.reset_until).changes) return false;
+    run('DELETE FROM sessions WHERE user_id = ?', user.id);
+    return true;
+  }
+
   /** Usernames cannot contain @, so a login with one in it must be an email. */
-  async function signIn(input) {
+  async function signIn(input, provesInbox = null) {
     const login = typed(input.login, 300).trim();
     const password = typed(input.password);
     refuse({
@@ -264,7 +286,8 @@ export function openAccounts(dataDir, today, cloud = null) {
     const user = get(`SELECT * FROM users WHERE ${login.includes('@') ? 'email' : 'username'} = ? COLLATE NOCASE`, login);
     const matches = await passwordMatches(password, user?.password_hash ?? DUMMY);
     // The same message either way, so this form does not reveal who has an account.
-    if (!user || !matches) throw new InputError('Incorrect username, email address or password.', 401);
+    const reset = !matches && provesInbox && user?.email && user.reset_until > Date.now() && await finishReset(user, input, password, provesInbox);
+    if (!user || !(matches || reset)) throw new InputError('Incorrect username, email address or password.', 401);
     return startSession(user.id, input.remember === true);
   }
 
@@ -281,7 +304,7 @@ export function openAccounts(dataDir, today, cloud = null) {
     const user = get('SELECT username, email FROM users WHERE id = ?', userId);
     refuse({ new_password: passwordProblem(next, { username: user.username, email: user.email ?? '' }) });
     await confirmPassword(userId, input.password);
-    run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(next), userId);
+    run('UPDATE users SET password_hash = ?, reset_until = NULL WHERE id = ?', await hashPassword(next), userId);
     run('DELETE FROM sessions WHERE user_id = ?', userId);
     return startSession(userId);
   }
@@ -291,7 +314,7 @@ export function openAccounts(dataDir, today, cloud = null) {
     refuse({ email: emailProblem(email) });
     await confirmPassword(userId, input.password);
     refuse({ email: emailTaken(email, userId) && 'This email address is already registered.' }, 409);
-    run('UPDATE users SET email = ? WHERE id = ?', email, userId);
+    run('UPDATE users SET email = ?, reset_until = NULL WHERE id = ?', email, userId);
   }
 
   async function deleteAccount(userId, input) {
@@ -308,5 +331,5 @@ export function openAccounts(dataDir, today, cloud = null) {
     db.close();
   }
 
-  return { withBudget, addDevice, removeDevice, removeOwnDevice, devicesOf, peopleToRemind, markReminded, userForToken, usernameTaken, hasEmail, checkSignUp, createAccount, signIn, signInWithGoogle, checkReset, resetPassword, signOut, changeEmail, changePassword, deleteAccount, close };
+  return { withBudget, addDevice, removeDevice, removeOwnDevice, devicesOf, peopleToRemind, markReminded, userForToken, usernameTaken, hasEmail, checkSignUp, createAccount, allowReset, signIn, signInWithGoogle, checkReset, resetPassword, signOut, changeEmail, changePassword, deleteAccount, close };
 }

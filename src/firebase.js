@@ -9,7 +9,12 @@ const KEYS = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@syst
 const USED = 'This link has expired or was already used. Ask for a new one.';
 const DOWN = 'Google can’t be reached right now. Try again in a moment.';
 
-export function createFirebase({ apiKey, projectId, request = fetch }) {
+/**
+ * call      what createGoogle() returns, or null. With it, resets work through Firebase's own page: Firebase
+ *           does not let every project point its emails somewhere else.
+ * returnTo  the address of Montra, for the Continue button on that page
+ */
+export function createFirebase({ apiKey, projectId, request = fetch, call: admin = null, returnTo = '' }) {
   /** Calls Firebase. Its error names, such as INVALID_OOB_CODE, become error.reason. */
   async function call(action, body) {
     let response;
@@ -56,6 +61,41 @@ export function createFirebase({ apiKey, projectId, request = fetch }) {
     return { uid: claims.sub, email: String(claims.email).toLowerCase(), name: typeof claims.name === 'string' ? claims.name : '' };
   }
 
+  /**
+   * Replaces the password this address has at Firebase with one nobody knows, and ends its sessions there.
+   * Anyone can sign up at Firebase with someone else's address, so without this they could know it already.
+   * After it, only a password set from the emailed link can work.
+   */
+  async function lock(email) {
+    const url = `https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts`;
+    const password = randomBytes(24).toString('base64url');
+    const find = async () => (await admin(`${url}:lookup`, { method: 'POST', body: { email: [email] } })).users?.[0];
+    let person = await find();
+    if (!person) {
+      try { await admin(url, { method: 'POST', body: { email, password } }); return; } catch (error) {
+        person = await find(); // someone added it a moment ago
+        if (!person) throw error;
+      }
+    }
+    await admin(`${url}:update`, { method: 'POST', body: { localId: person.localId, password, validSince: String(Math.floor(Date.now() / 1000)) } });
+  }
+  /** Sends the link to Firebase's own page. `ready` runs once the old Firebase password can no longer work. */
+  async function startReset(email, ready) {
+    await lock(email);
+    ready();
+    await call('sendOobCode', { requestType: 'PASSWORD_RESET', email, ...(returnTo ? { continueUrl: `${returnTo}/?reset=done` } : {}) });
+  }
+  /** Whether this is the password someone set from their reset link. */
+  async function provesInbox(email, password) {
+    try {
+      await call('signInWithPassword', { email, password, returnSecureToken: true });
+      return true;
+    } catch (error) {
+      if (['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'TOO_MANY_ATTEMPTS_TRY_LATER', 'USER_DISABLED', 'INVALID_EMAIL'].includes(error.reason)) return false;
+      throw error;
+    }
+  }
+
   /** Firebase only writes to people it knows, so the address is added there first with a password nobody has. */
   async function sendReset(email) {
     try {
@@ -77,7 +117,7 @@ export function createFirebase({ apiKey, projectId, request = fetch }) {
   const codeText = (code) => { if (typeof code !== 'string' || !code || code.length > 500) throw new InputError(USED, 400); return code; };
 
   return {
-    settings: { apiKey, projectId }, whoIs, sendReset,
+    settings: { apiKey, projectId }, whoIs, sendReset, ...(admin ? { startReset, provesInbox } : {}),
     /** Whose link this is. Does not use it up. */
     readCode: async (code) => withCode({ oobCode: codeText(code) }),
     /** Uses the link up. The new password itself is never sent to Firebase. */

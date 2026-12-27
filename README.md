@@ -94,7 +94,7 @@ Accounts and records stay in Montra. Firebase only confirms who someone is with 
 1. Create a project, then add a web app to it. Copy its `apiKey` and `projectId`.
 2. Under **Authentication, Sign-in method**, turn on **Google** and **Email/Password**.
 3. Under **Authentication, Settings, Authorized domains**, add the domain Montra runs on.
-4. Under **Authentication, Templates, Password reset**, customize the action URL to the address of Montra, such as `https://your-app.up.railway.app/`. Without this step the link opens a Firebase page that cannot change a Montra password.
+4. Password reset emails: with `FIREBASE_SERVICE_ACCOUNT` set (see below), nothing to do. The link opens Firebase's own page, and the password set there is accepted by Montra at the next sign-in, within 24 hours. Without it, customize the action URL under **Authentication, Templates, Password reset** to the address of Montra. Firebase refuses that on some projects.
 5. Set `FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` on the server.
 
 ## Records in Firestore, and reminders

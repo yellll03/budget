@@ -177,7 +177,7 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
       case 'POST /api/signin': {
         const key = `${ip} ${String(body.login).trim().toLowerCase().slice(0, 254)}`;
         signInLimit.check(key);
-        setCookie(response, await accounts.signIn(body), body.remember === true);
+        setCookie(response, await accounts.signIn(body, firebase?.provesInbox), body.remember === true);
         signInLimit.clear(key);
         return { ok: true };
       }
@@ -202,7 +202,8 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
         if (accounts.hasEmail(email)) {
           try {
             inboxLimit.check(email);
-            firebase.sendReset(email).catch((error) => console.error('Reset email was not sent.', error.message));
+            const sending = firebase.startReset ? firebase.startReset(email, () => accounts.allowReset(email)) : firebase.sendReset(email);
+            sending.catch((error) => console.error('Reset email was not sent.', error.message));
           } catch { /* enough emails were sent to this address already */ }
         }
         return { ok: true };

@@ -43,7 +43,8 @@ if (inviteOnly && !env.SIGNUP_CODE) {
 }
 // Google sign-in and reset emails switch on when both are set. Neither is a secret: Firebase puts them in every web page.
 const firebase = env.FIREBASE_API_KEY && env.FIREBASE_PROJECT_ID
-  ? createFirebase({ apiKey: env.FIREBASE_API_KEY.trim(), projectId: env.FIREBASE_PROJECT_ID.trim() }) : null;
+  ? createFirebase({ apiKey: env.FIREBASE_API_KEY.trim(), projectId: env.FIREBASE_PROJECT_ID.trim(), call: google?.call,
+    returnTo: env.RAILWAY_PUBLIC_DOMAIN ? `https://${env.RAILWAY_PUBLIC_DOMAIN}` : '' }) : null;
 const [apiKey, appId, vapidKey] = [env.FIREBASE_API_KEY, env.FIREBASE_APP_ID, env.FIREBASE_VAPID_KEY].map((value) => value?.trim());
 const reminders = google && firebase && appId && vapidKey
   ? { settings: { apiKey, projectId: google.projectId, appId, messagingSenderId: appId.split(':')[1], vapidKey }, send: createPush(google) } : null;

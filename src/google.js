@@ -2,7 +2,7 @@
 
 import { createPrivateKey, sign } from 'node:crypto';
 
-const SCOPES = 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging';
+const SCOPES = 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/identitytoolkit';
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 /** Reads the key file's contents: the JSON itself, or the same text in base64. Never prints any of it. */

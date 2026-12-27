@@ -95,10 +95,15 @@ const Frame = ({ title, lead, children }) => html`<div class="entry">
     <div class="entry-example"><h2>No choosing between living today and saving for tomorrow.</h2><p class="entry-line">Pay the bills, buy the treat, keep the savings. That’s our Montra.</p><${Statement} rows=${EXAMPLE} /><p>Example amounts</p></div></aside>
   <main class="entry-form"><header><h1>${title}</h1>${lead && html`<p class="swap">${lead}</p>`}</header>${children}</main></div>`;
 
+/** Back from Firebase's page, where the new password was set. */
+const cameBack = () => new URLSearchParams(window.location.search).get('reset') === 'done';
+
 export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
   const [code] = useState(resetCode);
   const [mode, setMode] = useState(code && firebase ? 'reset' : 'sign-in');
-  const [notice, setNotice] = useState(message);
+  const [notice, setNotice] = useState(cameBack() ? 'Sign in with the password you just set.' : message);
+  const [proof, setProof] = useState(null); // a sign-in whose new password is too weak for Montra
+  useEffect(() => { if (cameBack()) window.history.replaceState(null, '', window.location.pathname); }, []);
   const [sent, setSent] = useState('');
   const [connect, setConnect] = useState(null);
   const [typed, setTyped] = useState('');
@@ -113,6 +118,12 @@ export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
     return html`<${Frame} title="New Password"><${Reset} code=${code} onAgain=${() => leaveLink('recover')}
       onDone=${() => { setNotice('Your password was changed. Sign in with the new one.'); leaveLink('sign-in'); }} /><//>`;
   }
+  if (mode === 'choose') {
+    return html`<${Frame} title="Choose a Stronger Password"><p>Your reset worked, but that password isn’t strong enough for Montra. Choose another one to finish.</p>
+      <${Form} submit="Save and Sign In" busy="Saving…" fields=${[fresh('new_password', 'New Password', () => ({ email: proof.login.includes('@') ? proof.login : '', username: proof.login.includes('@') ? '' : proof.login })), confirm('new_password')]}
+        onSubmit=${async (v) => { await api('POST', 'signin', { ...proof, new_password: v.new_password }); await onEnter(); }} />
+      <p class="swap"><button type="button" class="link" onClick=${() => setMode('sign-in')}>Back to Sign In</button></p><//>`;
+  }
   if (mode === 'connect') {
     return html`<${Frame} title="Connect Google"><p>${connect.message}</p>
       <${Form} submit="Connect and Sign In" busy="Connecting…" fields=${[current('Montra Password')]} onSubmit=${async (v) => { await api('POST', 'google', { token: connect.token, password: v.password }); await onEnter(); }} />
@@ -121,7 +132,7 @@ export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
   }
   if (mode === 'recover' && firebase) {
     return html`<${Frame} title="Forgot Password">
-      ${sent ? html`<p class="notice" role="status">If ${sent} has a Montra account, a link to set a new password is on its way. Check your spam folder too.</p>`
+      ${sent ? html`<p class="notice" role="status">If ${sent} has a Montra account, a link to set a new password is on its way. Check your spam folder too. After setting it, come back here and sign in with it.</p>`
         : html`<p>Enter the email address of your account and we will send you a link to set a new password.</p>
           <${Form} submit="Send Link" busy="Sending…" initial=${{ email: typed.includes('@') ? typed : '' }} fields=${[email]} onSubmit=${async (v) => { await api('POST', 'forgot', v); setSent(v.email); }} />`}
       <p class="swap"><button type="button" class="link" onClick=${() => { setSent(''); setMode('sign-in'); }}>Back to Sign In</button></p><//>`;
@@ -140,7 +151,13 @@ export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
           { name: 'login', label: 'Username or Email Address', required: true, noSpaces: true, autocomplete: 'username', max: 254 },
           current(), { name: 'remember', label: 'Remember me', kind: 'checkbox', beside: html`<button type="button" class="link" onClick=${() => swap('recover')}>Forgot Password?</button>` },
         ]}
-        onSubmit=${async (v) => { await api('POST', 'signin', v); await onEnter(); }} />
+        onSubmit=${async (v) => {
+          try { await api('POST', 'signin', v); } catch (error) {
+            if (error.status !== 409 || !error.fields?.new_password) throw error;
+            setProof(v); setMode('choose'); return;
+          }
+          await onEnter();
+        }} />
       ${withGoogle('Or continue with')}<//>`;
   }
   return html`<${Frame} title="Create Account" lead=${html`Already have an account? <button type="button" class="link" onClick=${() => swap('sign-in')}>Sign In</button>`}>
