@@ -6,7 +6,7 @@ import { balanceUnknown, cycleEnded, nearLimit } from './checks.js';
 import { addDays, dayOfWeek, daysBetween } from './dates.js';
 import { amountDue, paidTowards } from './money.js';
 import { Chat, ForYou, WhatICanUse } from './chat.js';
-import { NetSavings, accountName } from './accounts-page.js';
+import { NetSavings, Switch, accountName } from './accounts-page.js';
 import { GOAL_TYPES } from './choices.js';
 import { reminderStatus, turnOff, turnOn } from './reminders.js';
 import { JarLink, dropCoin } from './jar.js';
@@ -357,32 +357,39 @@ function Reminders({ app }) {
     } catch (error) { app.say(error.message); }
     setStatus(reminderStatus(app.session)); setBusy(false);
   };
-  return html`<li class="row"><span class="grow"><strong>Reminders</strong><small>${text}</small></span>
-    ${['on', 'off'].includes(status) && html`<button type="button" class="link" disabled=${busy} aria-label=${status === 'on' ? 'Turn off reminders' : 'Turn on reminders'} onClick=${flip}>${busy ? 'Wait…' : status === 'on' ? 'Turn Off' : 'Turn On'}</button>`}</li>`;
+  return html`<li class="row"><${Badge} icon="remind" /><span class="grow"><strong>Reminders</strong><small>${busy ? 'One moment…' : text}</small></span>
+    ${['on', 'off'].includes(status) && html`<${Switch} on=${status === 'on'} label="Reminders" disabled=${busy} onChange=${flip} />`}</li>`;
 }
 
+/** Four cards, two by two, with deleting last. A row that opens something is one big button; a row that is on or off has a switch. */
 export function Profile({ app }) {
   const { state, session } = app;
   const { settings } = state;
   const cycles = { monthly: `Monthly, from day ${settings.cycle_day}`, semimonthly: 'Twice a month', weekly: 'Weekly', irregular: 'Irregular income', custom: 'Custom dates' };
-  const setting = (label, value, action, onClick) => html`<li class="row"><span class="grow"><strong>${label}</strong><small>${value}</small></span><button type="button" class=${`link ${['Delete', 'Clear'].includes(action) ? 'danger-text' : ''}`} aria-label=${`${action} ${label.toLowerCase()}`} onClick=${onClick}>${action}</button></li>`;
-  return html`<div class="page-width"><div class="thirds">
-    <${Section} title="Account"><ul class="rows">
-      ${setting('Display name', settings.display_name || session.username, 'Change', () => app.account('name'))}
-      ${setting('Email address', session.email || 'Not added yet', session.email ? 'Change' : 'Add', () => app.account('email'))}
-      ${setting('Password', '••••••••', 'Change', () => app.account('password'))}
+  const setting = (icon, label, value, onClick, tone = '') => html`<li><button type="button" class=${`row ${tone}`} onClick=${onClick}><${Badge} icon=${icon} />
+    <span class="grow"><strong>${label}</strong>${value && html`<small>${value}</small>`}</span>${!tone && html`<${Icon} name="next" size="16" />`}</button></li>`;
+  return html`<div class="page-width"><div class="settings">
+    <${Section} title="Account"><ul>
+      ${setting('user', 'Display name', settings.display_name || session.username, () => app.account('name'))}
+      ${setting('mail', 'Email address', session.email || 'Not added yet', () => app.account('email'))}
+      ${setting('lock', 'Password', 'Change your password', () => app.account('password'))}
+      ${setting('leave', 'Sign out', '', app.signOut, 'leaves')}
     </ul><//>
-    <${Section} title="Preferences"><ul class="rows">
-      ${setting('Budget cycle', cycles[settings.cycle_type], 'Change', () => app.open('cycle'))}
-      ${setting('Currency', `${settings.currency}`, 'Change', () => app.account('currency'))}
-      ${app.view.accounts.length ? setting('Accounts', `${app.view.accounts.length} added, ${money(app.view.cash)} to use`, 'Manage', () => app.go('accounts'))
-        : setting('Current balance', money(app.view.cash), 'Update', () => app.open('cash'))}
-      ${setting('Lifestyle', settings.preferences.meals || settings.preferences.commute_name || 'Meals and commute', 'Edit', () => app.open('lifestyle'))}
-      ${setting('Amounts', app.covered ? 'Hidden on every page' : 'Shown on every page', app.covered ? 'Show' : 'Hide', app.toggleAmounts)}
+    <${Section} title="Budget"><ul>
+      ${setting('calendar', 'Budget cycle', cycles[settings.cycle_type], () => app.open('cycle'))}
+      ${setting('coin', 'Currency', settings.currency, () => app.account('currency'))}
+      ${app.view.accounts.length ? setting('accounts', 'Accounts', `${app.view.accounts.length} added, ${money(app.view.cash)} to use`, () => app.go('accounts'))
+        : setting('cash', 'Current balance', money(app.view.cash), () => app.open('cash'))}
+      ${setting('food', 'Lifestyle', settings.preferences.meals || settings.preferences.commute_name || 'Meals and commute', () => app.open('lifestyle'))}
+    </ul><//>
+    <${Section} title="This Device"><ul>
+      <li class="row"><${Badge} icon="cover" /><span class="grow"><strong>Hide amounts</strong><small>Covers figures on every page</small></span>
+        <${Switch} on=${app.covered} label="Hide amounts" onChange=${app.toggleAmounts} /></li>
       <${Reminders} app=${app} />
     </ul><//>
-    <${Section} title="Data"><ul class="rows">
-      ${settings.sample ? setting('Sample data', 'Currently shown', 'Clear', () => app.open('erase')) : setting('Records', 'Transactions, bills, goals and budgets', 'Delete', () => app.open('erase'))}
-      ${setting('Account', 'Permanently removes your account', 'Delete', () => app.account('delete'))}
-    </ul><button type="button" class="sign-out" onClick=${app.signOut}>Sign Out</button><//></div></div>`;
+    <${Section} title="Your Data"><ul>
+      ${settings.sample ? setting('trash', 'Clear sample data', 'Currently shown', () => app.open('erase'), 'deletes')
+        : setting('trash', 'Delete records', 'Transactions, bills, goals and budgets', () => app.open('erase'), 'deletes')}
+      ${setting('user', 'Delete account', 'Permanently removes everything', () => app.account('delete'), 'deletes')}
+    </ul><//></div></div>`;
 }

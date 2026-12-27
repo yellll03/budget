@@ -33,7 +33,7 @@ export function accountField(view, use, label, extra = {}) {
     options: [...list.map((a) => [a.id, described(a)]), ['', 'Not in an account']], ...extra }] : [];
 }
 
-const Switch = ({ on, label, onChange }) => html`<button type="button" class="switch" role="switch" aria-checked=${on} aria-label=${label} onClick=${onChange}><i>${on && html`<${Icon} name="tick" size="14" />`}</i></button>`;
+export const Switch = ({ on, label, onChange, disabled }) => html`<button type="button" class="switch" role="switch" aria-checked=${on} aria-label=${label} disabled=${disabled} onClick=${onChange}><i>${on && html`<${Icon} name="tick" size="14" />`}</i></button>`;
 
 /** An account drawn like the card in a wallet. It never shows a number, because Montra never asks for one. */
 export function CardFace({ account: a, holder }) {

@@ -217,7 +217,7 @@ function App() {
     goals: { title: 'Goals', text: openGoals ? count(openGoals, 'active goal') : 'Save for what matters to you' },
     jar: { title: 'Savings Jar', text: 'Small amounts, one day at a time' },
     assistant: { title: 'Assistant' },
-    profile: { title: 'Profile', text: session.email || session.username },
+    profile: { title: 'Profile', text: `Signed in as ${session.username}` },
   };
   const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${page === id ? id : `${id}-line`} /><span>${label}</span></a>`);
   const dock = ['home', 'budget', 'calendar', 'goals'].map((id) => links[NAV.findIndex(([name]) => name === id)]);
@@ -253,8 +253,8 @@ function App() {
         <div class="head-inner">
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>
           ${state.settings.sample === 1 && page === 'home' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
-          <button type="button" class="icon-button bell" aria-haspopup="dialog" aria-label=${fresh ? `Notifications, ${fresh} new` : 'Notifications'} title="Notifications" onClick=${showNotices}><${Icon} name="bell" size="22" />${fresh > 0 && html`<b class="num" aria-hidden="true">${fresh > 9 ? '9+' : fresh}</b>`}</button>
           ${actions && html`<div class="buttons">${actions}</div>`}
+          <button type="button" class="icon-button bell" aria-haspopup="dialog" aria-label=${fresh ? `Notifications, ${fresh} new` : 'Notifications'} title="Notifications" onClick=${showNotices}><${Icon} name="bell" size="22" />${fresh > 0 && html`<b class="num" aria-hidden="true">${fresh > 9 ? '9+' : fresh}</b>`}</button>
         </div>
       </div>
       <div class="content">
