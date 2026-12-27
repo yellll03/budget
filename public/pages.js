@@ -58,7 +58,7 @@ function NextUp({ app }) {
   ].slice(0, 4);
   return html`<${Section} title="Next Up" action=${state.bills.length > 0 && html`<button type="button" class="link" onClick=${() => app.go('budget', 'bills')}>All bills</button>`}>
     ${items.length ? html`<ul class="rows">${items.map(([icon, title, text, label, run, tone]) => html`<li class="row" key=${title}><${Badge} name=${title} icon=${icon ?? undefined} />
-      <span class="grow"><strong>${title}</strong><small class=${tone ?? ''}>${text}</small></span><button type="button" class="small soft" aria-label=${`${label}: ${title}`} onClick=${run}>${label}</button></li>`)}</ul>`
+      <span class="grow"><strong>${title}</strong><small class=${tone ?? ''}>${text}</small></span><button type="button" class="small" aria-label=${`${label}: ${title}`} onClick=${run}>${label}</button></li>`)}</ul>`
       : html`<${Empty} title="You are all caught up. Nothing is due." />`}<//>`;
 }
 
@@ -77,7 +77,7 @@ function Spending({ app }) {
   return html`<${Section} title="Spending" action=${html`<${Tabs} label="Period" value=${range} onChange=${setRange} tabs=${[['days', '7 Days'], ['weeks', '4 Weeks']]} />`}>
     ${total ? html`<p class="chart-total"><strong class="num">${money(total)}</strong> spent, bills not included</p>
       <ul class="chart">${bars.map((x, i) => html`<li key=${x.label}><span class="num">${x.total ? money(wholePeso(x.total)) : ''}</span><i class=${i === bars.length - 1 ? 'now' : ''} style=${{ height: `${x.total ? Math.max(3, (x.total / top) * 124) : 0}px` }} /><small>${x.label}<span class="sr">${x.total ? '' : ': nothing spent'}</span></small></li>`)}</ul>`
-      : html`<${Empty} title="Nothing spent in this period." action=${html`<button type="button" class="small soft" onClick=${() => app.open('transaction')}>Add Transaction</button>`} />`}<//>`;
+      : html`<${Empty} title="Nothing spent in this period." />`}<//>`;
 }
 
 const amountOf = (t) => `${t.type === 'income' ? '+' : '−'}${money(t.amount)}`;
@@ -116,7 +116,7 @@ function CategoryCard({ app }) {
   return html`<${Section} title="Budget by Category" class="roomy" action=${html`<button type="button" class="link" onClick=${() => app.go('budget', 'plan')}>Open budget</button>`}>
     ${list.length ? html`<ul class="cats">${list.map((c) => html`<li key=${c.id}><p><span>${c.name}</span><span class="num">${money(c.spent)}${c.cycle_plan > 0 && html` <small>of ${money(c.cycle_plan)}</small>`}</span></p>
       ${c.cycle_plan > 0 && html`<${Meter} value=${c.spent} max=${c.cycle_plan} label=${c.name} tone=${c.left < 0 ? 'over' : ''} />`}</li>`)}</ul>`
-      : html`<${Empty} title="Give a category a limit to track it here." action=${html`<button type="button" class="small soft" onClick=${() => app.go('budget', 'plan')}>Set Budgets</button>`} />`}<//>`;
+      : html`<${Empty} title="Give a category a limit to track it here." action=${html`<button type="button" class="small" onClick=${() => app.go('budget', 'plan')}>Set Budgets</button>`} />`}<//>`;
 }
 function Recent({ app }) {
   const list = app.state.transactions.slice(0, 4);
@@ -134,7 +134,7 @@ export function Home({ app }) {
       <${Section} title="Savings Goals" action=${view.goals.length > 0 && html`<button type="button" class="link" onClick=${() => app.go('goals')}>All goals</button>`}>
         ${view.goals.length ? html`<ul class="goals-mini">${view.goals.slice(0, 3).map((g) => html`<li key=${g.id}><div class="line"><${Badge} name=${g.name} /><span class="grow"><strong>${g.name}</strong><small class="num">${money(g.saved)} of ${money(g.target)}</small></span><b class="num">${Math.min(100, Math.floor((g.saved / g.target) * 100))}%</b></div>
           <${Meter} value=${g.saved} max=${g.target} label=${g.name} tone="gold" /></li>`)}</ul>`
-          : html`<${Empty} title="Save for a trip, an emergency or a gadget." action=${html`<button type="button" class="small soft" onClick=${() => app.open('goal')}>Add Goal</button>`} />`}
+          : html`<${Empty} title="Save for a trip, an emergency or a gadget." action=${html`<button type="button" class="small" onClick=${() => app.open('goal')}>Add Goal</button>`} />`}
       <//>
       <${CategoryCard} app=${app} />
       <${Recent} app=${app} />
@@ -151,7 +151,7 @@ function Plan({ app }) {
     ['Savings', view.savings_plan, view.savings_plan - view.to_save, 'saved', () => app.go('goals')],
   ].filter(([, plan, actual]) => plan + actual > 0);
   return html`<div class="split plan">
-    ${!parts.length && html`<${Section} title="Plan for This Cycle"><${Empty} title="Add your bills or give a category a budget, and your plan for this cycle will show here." action=${html`<div class="buttons"><button type="button" class="small primary" onClick=${() => app.open('bills')}>Add Bills</button><button type="button" class="small soft" onClick=${() => app.open('income')}>Add Income</button></div>`} /><//>`}
+    ${!parts.length && html`<${Section} title="Plan for This Cycle"><${Empty} title="Add your bills or give a category a budget, and your plan for this cycle will show here." action=${html`<div class="buttons"><button type="button" class="small primary" onClick=${() => app.open('bills')}>Add Bills</button><button type="button" class="small" onClick=${() => app.open('income')}>Add Income</button></div>`} /><//>`}
     ${parts.length > 0 && html`<${Section} title="Plan for This Cycle"><ul class="rows">
       ${parts.map(([name, plan, actual, word, open]) => html`<li key=${name}><button type="button" class="row stack" onClick=${open}>
         <span class="line"><span class="grow"><strong>${name}</strong></span><span class="num">${money(actual)} <small>${word}${plan > 0 ? ` of ${money(plan)}` : ''}</small></span></span>
@@ -176,7 +176,7 @@ function TopSpending({ app }) {
   const { state, view } = app;
   const list = state.transactions.filter((t) => t.type === 'expense' && !t.bill_due && t.date >= view.cycle.start && t.date <= view.cycle.end).sort((a, b) => b.amount - a.amount).slice(0, 4);
   return html`<${Section} title="Biggest Expenses This Cycle" class="roomy">${list.length ? html`<ul class="rows">${list.map((t) => html`<${TransactionRow} key=${t.id} app=${app} t=${t} dated />`)}</ul>`
-    : html`<${Empty} title="Your largest everyday expenses will be listed here." action=${html`<button type="button" class="small soft" onClick=${() => app.open('transaction')}>Add Transaction</button>`} />`}<//>`;
+    : html`<${Empty} title="Your largest everyday expenses will be listed here." />`}<//>`;
 }
 
 function Transactions({ app }) {
@@ -265,19 +265,20 @@ function Income({ app }) {
       <button type="button" class="plain grow" onClick=${() => app.open('income', { source: s })}><strong>${s.name}</strong><b class="sr">Edit</b>
         <small>${s.next_date ? `${everyName[s.repeats]}, next on ${shortDate(s.next_date)}` : everyName[s.repeats]}</small></button>
       <span class="num">${money(s.amount)}</span><button type="button" class="small" aria-label=${`Record ${s.name}`} onClick=${() => app.open('receive', { source: s })}>Record</button></li>`)}</ul>`
-    : html`<${Empty} title="Add your salary, allowance or any other source." action=${html`<button type="button" class="small soft" onClick=${() => app.open('income')}>Add Income Source</button>`} />`}<//>
+    : html`<${Empty} title="Add your salary, allowance or any other source." action=${html`<button type="button" class="small" onClick=${() => app.open('income')}>Add Income Source</button>`} />`}<//>
     <${Section} title="Received"><p class="chart-total"><strong class="num">${money(view.received)}</strong> ${cycleName[view.cycle.type].toLowerCase()}</p>
       ${received.length ? html`<ul class="rows">${received.slice(0, 8).map((t) => html`<${TransactionRow} key=${t.id} app=${app} t=${t} dated />`)}</ul>` : html`<${Empty} title="Income you record will be listed here." />`}<//></div>`;
 }
 
 export function Budget({ app }) {
   const tab = app.tab ?? 'plan';
-  const add = { plan: null, bills: ['Add Bills', 'bills'], income: ['Add Income Source', 'income'] }[tab];
+  // An empty page already has its own button, so the toolbar doesn't repeat it.
+  const add = { bills: app.state.bills.length > 0 && ['Add Bills', 'bills'], income: app.state.income.length > 0 && ['Add Income Source', 'income'] }[tab];
   const Page = { plan: Plan, transactions: Transactions, bills: Bills, income: Income }[tab];
   return html`
     <div class=${`toolbar`}><${Tabs} label="Budget sections" value=${tab} onChange=${(next) => app.go('budget', next)}
         tabs=${[['plan', 'Overview'], ['transactions', 'Transactions'], ['bills', 'Bills'], ['income', 'Income']]} />
-      ${add ? html`<button type="button" class="small" onClick=${() => app.open(add[1])}>${add[0]}</button>`
+      ${add ? html`<button type="button" class="small with-icon" onClick=${() => app.open(add[1])}><${Icon} name="plus" size="16" />${add[0]}</button>`
         : tab === 'plan' && html`<button type="button" class="small" onClick=${() => app.open('cycle')}>Change Cycle</button>`}</div>
     <div class="page-width"><${Page} app=${app} /></div>`;
 }
