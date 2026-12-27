@@ -1,4 +1,4 @@
-// The database code from Baon version 3, kept only to test upgrading old files.
+// The database code from version 3, kept only to test upgrading old files.
 // Opens the SQLite database and creates the tables the first time.
 // All money is stored as whole centavos (₱1.00 = 100) because decimals such as
 // 0.1 + 0.2 are not exact in floating point.

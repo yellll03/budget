@@ -1,18 +1,18 @@
 // The app frame: loads the records, moves between pages, saves changes and offers undo.
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
-import { Badge, Icon, api, openSheet } from './ui.js';
+import { Icon, api, openSheet } from './ui.js';
 import { Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
-import { Chat } from './chat.js';
+import { Accounts } from './accounts-page.js';
 import { Calendar } from './calendar.js';
 import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
 import { lookAhead } from './calendar-data.js';
 import { longDate, shortDate, useCurrency } from './format.js';
 
-const NAV = [['home', 'Home'], ['budget', 'Budget'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['assistant', 'Assistant']];
-const PAGES = { home: Home, budget: Budget, calendar: Calendar, goals: Goals, assistant: Assistant, profile: Profile };
+const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['assistant', 'Assistant']];
+const PAGES = { home: Home, budget: Budget, accounts: Accounts, calendar: Calendar, goals: Goals, assistant: Assistant, profile: Profile };
 const pageFromAddress = () => (window.location.hash.slice(1) in PAGES ? window.location.hash.slice(1) : 'home');
 
 const Loading = () => html`<p role="status">Loading your records</p>`;
@@ -29,7 +29,6 @@ function App() {
   const [accountSheet, setAccountSheet] = useState(null);
   const [toast, setToast] = useState(null);
   const [chat, setChat] = useState([]);
-  const [panel, setPanel] = useState(false);
   const heading = useRef();
   const moved = useRef(false);
   const current = useRef(page);
@@ -90,7 +89,7 @@ function App() {
   function leave(ended) {
     setNotice(ended ? 'Your session has expired. Please sign in again.' : '');
     setSession((old) => ({ ...old, username: null }));
-    setState(null); setSheet(null); setAccountSheet(null); setToast(null); setChat([]); setPanel(false);
+    setState(null); setSheet(null); setAccountSheet(null); setToast(null); setChat([]);
   }
   const say = (text, undo) => setToast({ text, undo, id: Date.now() });
   const act = async (message, method, path, body) => {
@@ -131,7 +130,7 @@ function App() {
   if (!state) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
 
   const app = {
-    state, view, session, page, tab, day, setDay, sheet, chat, setChat, panel,
+    state, view, session, page, tab, day, setDay, sheet, chat, setChat,
     act, say, go, signOut, reload: load, refreshSession: load,
     guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
     open: (name, props) => setSheet([name, props]), close: () => setSheet(null), account: setAccountSheet,
@@ -140,7 +139,6 @@ function App() {
 
   const name = state.settings.display_name || session.username;
   const Page = PAGES[page];
-  const empty = !(state.transactions.length + state.bills.length + state.income.length + state.goals.length + state.notes.length) && !view.cash;
   const hour = new Date().getHours();
   const greeting = hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
   const [next] = lookAhead(state, view);
@@ -150,16 +148,26 @@ function App() {
   const heads = {
     home: { title: `${greeting}, ${name}`, text: longDate(state.today) },
     budget: { title: 'Budget', text: `${shortDate(view.cycle.start)} to ${shortDate(view.cycle.end)}` },
+    accounts: { title: 'Accounts' },
     calendar: { title: 'Calendar', text: soon ? `Next: ${soon}` : 'Bills, paydays, goals and notes in one place' },
     goals: { title: 'Goals', text: openGoals ? count(openGoals, 'active goal') : 'Save for what matters to you' },
-    assistant: { title: 'Assistant', text: 'Record spending, check a purchase or plan your savings' },
+    assistant: { title: 'Assistant' },
     profile: { title: 'Profile', text: session.email || session.username },
   };
   const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${page === id ? id : `${id}-line`} /><span>${label}</span></a>`);
-  const roomy = page !== 'assistant' && page !== 'calendar'; // the calendar needs the full width
-  const showPanel = panel && roomy;
+  const dock = ['home', 'budget', 'calendar', 'goals'].map((id) => links[NAV.findIndex(([name]) => name === id)]);
+  // An empty page already has its own button, so the header doesn't repeat it.
+  const extra = { plan: ['Change Cycle', 'cycle'], bills: state.bills.length > 0 && ['Add Bills', 'bills', 'plus'], income: state.income.length > 0 && ['Add Income Source', 'income', 'plus'] }[tab];
+  const actions = {
+    budget: html`${extra && html`<button type="button" class=${extra[2] ? 'with-icon' : ''} onClick=${() => app.open(extra[1])}>${extra[2] && html`<${Icon} name=${extra[2]} size="18" />`}${extra[0]}</button>`}
+      <button type="button" class="add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`,
+    accounts: view.accounts.length > 0 && html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
+      ${view.accounts.length > 1 && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
+      <button type="button" class="primary with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
+    assistant: chat.length > 0 && html`<button type="button" onClick=${() => setChat([])}>New Chat</button>`,
+  }[page];
 
-  return html`<div class=${`frame ${showPanel ? 'with-panel' : ''}`}>
+  return html`<div class="frame">
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
     <header class="side">
       <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" /></a>
@@ -170,20 +178,16 @@ function App() {
     <main id="main">
       <div class=${`page-head ${page}`}>
         <div class="head-inner">
-          ${page !== 'home' && html`<${Badge} icon=${page === 'profile' ? 'user' : page} />`}
-          <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1><p>${heads[page].text}</p></div>
-          ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
-          <div class="buttons">
-            ${roomy && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="20" />Assistant</button>`}
-            ${page === 'budget' && html`<button type="button" class="add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div>
+          <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>
+          ${state.settings.sample === 1 && page === 'home' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
+          ${actions && html`<div class="buttons">${actions}</div>`}
         </div>
       </div>
       <div class="content">
         <${Page} app=${app} />
       </div>
     </main>
-    ${showPanel && html`<aside class="panel" aria-label="Assistant"><${Chat} app=${app} /></aside>`}
-    <nav class="dock" aria-label="Main">${links.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${links.slice(2, 4)}</nav>
+    <nav class="dock" aria-label="Main">${dock.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${dock.slice(2)}</nav>
     <${OpenSheet} app=${app} />
     ${accountSheet && html`<${AccountSheet} app=${app} name=${accountSheet} close=${() => setAccountSheet(null)} />`}
     <div class="toast" role="status">${toast && html`<div key=${toast.id}><span>${toast.text}</span>${toast.undo && html`<button type="button" onClick=${undo}>Undo</button>`}</div>`}</div>

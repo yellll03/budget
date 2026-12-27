@@ -24,7 +24,7 @@ const confirm = (of) => ({
 
 const Frame = ({ title, children }) => html`<div class="entry">
   <div class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p>
-    <div class="entry-example"><h2>Know what you can spend before you spend it</h2><${Statement} rows=${EXAMPLE} /><p>Example amounts</p></div></div>
+    <div class="entry-example"><h2>No choosing between living today and saving for tomorrow.</h2><p class="entry-line">Pay the bills, buy the treat, keep the savings. That’s our Montra.</p><${Statement} rows=${EXAMPLE} /><p>Example amounts</p></div></div>
   <main class="entry-form"><h1>${title}</h1>${children}</main></div>`;
 
 export function Entry({ onEnter, inviteOnly, notice }) {
@@ -46,12 +46,11 @@ export function Entry({ onEnter, inviteOnly, notice }) {
       <${Form} key="in" submit="Sign In" busy="Signing in…" initial=${{ login: typed }}
         fields=${[
           { name: 'login', label: 'Username or Email Address', required: true, noSpaces: true, autocomplete: 'username', max: 254 },
-          current(), { name: 'remember', label: 'Remember me for 30 days', kind: 'checkbox' },
+          current(), { name: 'remember', label: 'Remember me', kind: 'checkbox' },
         ]}
         onSubmit=${async (v) => { await api('POST', 'signin', v); await onEnter(); }} />
       <p><button type="button" class="link" onClick=${() => swap('recover')}>Forgot Password?</button></p>
-      <p class="swap">Don’t have an account? <button type="button" class="link" onClick=${() => swap('create')}>Create Account</button></p>
-      <p class="hint">Baon is now Montra. If you had a Baon account, sign in the same way and your records will be here.</p><//>`;
+      <p class="swap">Don’t have an account? <button type="button" class="link" onClick=${() => swap('create')}>Create Account</button></p><//>`;
   }
   return html`<${Frame} title="Create Account">
     <${Form} key="up" submit="Create Account" busy="Creating account…" initial=${typed.includes('@') ? { email: typed } : { username: typed }}

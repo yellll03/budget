@@ -112,7 +112,7 @@ export function Calendar({ app }) {
       <${Agenda} app=${app} date=${selected} day=${days.get(selected)} />
       <section class="board" aria-label="Unpinned notes" onDragOver=${(event) => event.preventDefault()} onDrop=${drop(null)}>
         <div class="section-head"><h2>Notes</h2><button type="button" class="link" onClick=${() => app.open('note')}>New Note</button></div>
-        ${loose.length ? html`<p class="hint drag-hint">Drag a note onto a day to pin it, or edit it to choose a date.</p><ul class="papers">${loose.map((note) => html`<${Note} key=${note.id} app=${app} note=${note} />`)}</ul>`
+        ${loose.length ? html`<p class="hint drag-hint">Drag a note onto a day to pin it.</p><ul class="papers">${loose.map((note) => html`<${Note} key=${note.id} app=${app} note=${note} />`)}</ul>`
           : html`<p class="hint">Write anything you want to remember. Notes without a date stay here.</p>`}
       </section>
     </div></div>`;

@@ -1,6 +1,6 @@
 # Montra
 
-Your money. Your lifestyle. A personal finance companion that shows what you can safely spend after bills and savings. It used to be called Baon.
+Your money. Your lifestyle. A personal finance companion that shows what you can safely spend after bills and savings.
 
 ## Start it on your computer
 
@@ -23,6 +23,9 @@ There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
 - **Bills** are set aside while unpaid. Paying one lowers cash and the amount set aside together, so safe-to-spend doesn't move.
 - **Savings** leave cash when you move them to a goal. They are protected, and are never counted as an expense.
 - **Installments** split a total exactly. Fees are only what you type in.
+- **Accounts** say where the money is: e-wallets, banks and cash. Everyday accounts add up to cash; savings accounts hold goal money and other savings.
+- **Net savings** = every counted account - unpaid bills due before your next income. Turning an account off leaves it out of net savings only.
+- **Transfers** between your own accounts are not income or an expense. Only a fee is.
 - **Money cycle**: weekly, twice monthly, monthly, irregular or custom dates. Plans adjust to fit.
 
 The assistant in `public/assistant.js` follows written rules. No AI service is connected. It reads figures from `public/money.js` and only drafts changes; nothing is saved until the person confirms.
@@ -36,7 +39,7 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `src/accounts.js` | Accounts, passwords and sign-in sessions |
 | `src/limiter.js` | Slows down password guessing |
 | `src/budget.js` | Checks and saves changes, and undo |
-| `src/db.js` | The database tables, and the upgrade from Baon |
+| `src/db.js` | The database tables, and the upgrades from earlier versions |
 | `public/money.js` | Every calculation, used by the page and the tests |
 | `public/assistant.js` | The assistant's rules |
 | `public/app.js`, `pages.js`, `sheets.js`, `chat.js`, `account.js` | The interface, in React without a build step |
@@ -44,6 +47,7 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `public/style.css` | Colors, type, layout and forms |
 | `public/checks.js` | Checks and warnings that depend on your own records |
 | `public/calendar.js`, `calendar-data.js` | The calendar and pinned notes, and what goes on each day |
+| `public/accounts-page.js` | The Accounts page and its forms |
 | `public/choices.js` | The income, bill and goal options in the dropdowns |
 | `public/billpicker.js` | Choosing several bills at once |
 | `public/rules.js`, `dates.js`, `format.js` | Account rules, dates, and how money is written |
@@ -72,7 +76,7 @@ Run only one copy (replica) of the service, because SQLite files belong to one s
 
 Accounts (username, email and scrambled password) are in `data/accounts.db`, and each person's budget is a separate file in `data/users/`. To back up, stop the app and copy the `data` folder.
 
-The first time Montra opens a Baon file, it saves an untouched copy beside it ending in `.before-montra`.
+The first time Montra opens a file from version 3 or older, it saves an untouched copy beside it ending in `.before-montra`. Files from before accounts get one ending in `.before-accounts`.
 
 Passwords are stored as salted scrypt hashes, never as text. The app does not send email yet, so it cannot confirm an address or reset a forgotten password. Whoever runs the server can open the budget files, so tell the people you invite.
 

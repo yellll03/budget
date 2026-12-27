@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { addDays, startOfWeek } from './dates.js';
 
-// The tables as Baon first made them. MONTRA below upgrades them, so new and old
+// The tables as the first version made them. MONTRA below upgrades them, so new and old
 // files go through the same steps and end up identical.
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS settings (
@@ -64,7 +64,7 @@ const SCHEMA = `
 
 const STARTER_CATEGORIES = ['Food', 'Transport', 'School', 'Load and data', 'Fun', 'Other'];
 
-const VERSION = 5;
+const VERSION = 6;
 
 const MONTRA = `
   ALTER TABLE categories RENAME COLUMN weekly_limit TO plan;
@@ -113,13 +113,38 @@ const NOTES = `
   );
 `;
 
+// Where the money is kept. Accounts split up money Montra already counts; they never add a second copy of it.
+const ACCOUNTS = `
+  CREATE TABLE accounts (
+    id      INTEGER PRIMARY KEY,
+    name    TEXT NOT NULL,
+    type    TEXT NOT NULL CHECK (type IN ('ewallet', 'bank', 'cash')),
+    use     TEXT NOT NULL CHECK (use IN ('everyday', 'savings')),
+    counted INTEGER NOT NULL DEFAULT 1, -- 0 leaves it out of net savings only
+    opening INTEGER NOT NULL DEFAULT 0,
+    checked TEXT NOT NULL               -- the day its balance was last compared with the real one
+  );
+  CREATE TABLE transfers (
+    id          INTEGER PRIMARY KEY,
+    from_id     INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    to_id       INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    amount      INTEGER NOT NULL CHECK (amount > 0),
+    cash_change INTEGER NOT NULL, -- what it did to everyday money; kept so deleting an account changes nothing
+    date        TEXT NOT NULL
+  );
+  ALTER TABLE transactions ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+  ALTER TABLE goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;      -- where its money is kept
+  ALTER TABLE goal_moves ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL; -- the everyday side
+  ALTER TABLE goal_moves ADD COLUMN kept_in INTEGER REFERENCES accounts(id) ON DELETE SET NULL;    -- the savings side
+`;
+
 function upgradeToMontra(db, today) {
   const old = db.prepare('SELECT weekly_allowance, week_start FROM settings').get();
   const used = old.weekly_allowance != null || Boolean(db.prepare(`
     SELECT 1 FROM transactions UNION ALL SELECT 1 FROM bills UNION ALL SELECT 1 FROM goals LIMIT 1`).get());
   db.exec(MONTRA);
   if (used) {
-    // Baon worked in weeks, so its limits and allowance stay weekly.
+    // The first version worked in weeks, so its limits and allowance stay weekly.
     db.exec("UPDATE categories SET plan_every = 'week'; UPDATE settings SET cycle_type = 'weekly', onboarded = 1;");
   }
   if (old.weekly_allowance != null) {
@@ -141,6 +166,8 @@ export function openDatabase(file, today) {
   // Keep an untouched copy of the file from before the upgrade.
   if (existing && version < 4 && !existsSync(`${file}.before-montra`)) copyFileSync(file, `${file}.before-montra`);
 
+  if (existing && version === 5 && !existsSync(`${file}.before-accounts`)) copyFileSync(file, `${file}.before-accounts`);
+
   inTransaction(db, () => {
     if (version < 4) {
       db.exec(SCHEMA);
@@ -151,7 +178,8 @@ export function openDatabase(file, today) {
       }
       upgradeToMontra(db, today);
     }
-    db.exec(NOTES);
+    if (version < 5) db.exec(NOTES);
+    db.exec(ACCOUNTS);
     db.exec(`PRAGMA user_version = ${VERSION}`);
   });
   return db;

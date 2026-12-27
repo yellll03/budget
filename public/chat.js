@@ -1,11 +1,12 @@
-// The assistant's conversation, used on its own page and in the side panel.
+// The assistant's conversation and what sits beside it.
 import { html, useEffect, useRef, useState } from './react.js';
 import { Badge, Facts, Icon } from './ui.js';
 import { allowed, answer, fromSuggestion, suggestions } from './assistant.js';
 import { Mark } from './brand.js';
-import { money, moneyInput, parseMoney, symbol } from './format.js';
+import { money, moneyInput, parseMoney, shortDate, symbol } from './format.js';
 import { purchase } from './money.js';
-import { transactionWarning } from './checks.js';
+import { balanceUnknown, transactionWarning } from './checks.js';
+import { accountName, usualAccount } from './accounts-page.js';
 
 /** Suggestions lead somewhere the person can review. Nothing here saves on its own. */
 export function doAction(app, action) {
@@ -46,18 +47,19 @@ function PurchaseCheck({ app, price, payments }) {
 
 function Reply({ app, message, update }) {
   const { action } = message;
+  const account = usualAccount(app.state, action?.type === 'pay' ? 'bill' : action?.draft?.type);
   const confirm = async () => {
     update({ busy: true, failure: '' });
     try {
-      if (action.type === 'pay') await app.act(`${action.name} payment recorded`, 'POST', `bills/${action.id}/pay`, { amount: action.amount, date: action.date });
-      else await app.act(action.label === 'Add Income' ? 'Income added' : 'Expense added', 'POST', 'transactions', action.draft);
+      if (action.type === 'pay') await app.act(`${action.name} payment recorded`, 'POST', `bills/${action.id}/pay`, { amount: action.amount, date: action.date, account_id: account });
+      else await app.act(action.label === 'Add Income' ? 'Income added' : 'Expense added', 'POST', 'transactions', { ...action.draft, account_id: account });
       update({ busy: false, done: 'Recorded' });
     } catch (error) { update({ busy: false, failure: error.message }); }
   };
   const warning = !message.done && action?.type === 'transaction' && transactionWarning(app.state, app.view, { ...action.draft, amount: moneyInput(action.draft.amount) });
   const saves = action && ['transaction', 'pay'].includes(action.type);
   return html`<li class="reply"><i class="avatar" aria-hidden="true"><${Mark} size="22" /></i><span class="sr">Montra: </span><p>${message.text}</p>
-    <${Facts} facts=${message.facts ?? []} />
+    <${Facts} facts=${[...(message.facts ?? []), ...(account && ['transaction', 'pay'].includes(action?.type) ? [[action.draft?.type === 'income' ? 'Received in' : 'Paid from', accountName(app.state, account)]] : [])]} />
     ${message.purchase && html`<${PurchaseCheck} app=${app} ...${message.purchase} />`}
     ${warning && html`<p class="warning"><${Icon} name="alert" size="16" /><span>${warning}</span></p>`}
     ${message.failure && html`<p class="error" role="alert">${message.failure}</p>`}
@@ -70,27 +72,25 @@ function Reply({ app, message, update }) {
   </li>`;
 }
 
-const EXAMPLES = [['plus', 'I spent ₱250 on food today'], ['bag', 'Can I afford a ₱7,000 purchase?'], ['goals', 'Help me save ₱5,000 this month'], ['bill', 'What bills are coming up?']];
+const EXAMPLES = ['I spent ₱250 on food today', 'Can I afford a ₱7,000 purchase?', 'Help me save ₱5,000 this month', 'What bills are coming up?'];
+
+const add = ({ setChat }, question, reply) => setChat((old) => [...old, { from: 'you', text: question }, { from: 'montra', ...reply }].slice(-60));
 
 export function Chat({ app }) {
-  const { chat, setChat } = app;
+  const { view, chat, setChat } = app;
   const [text, setText] = useState('');
   const end = useRef();
-  const ideas = suggestions(app.state, app.view);
   useEffect(() => { if (chat.length) end.current?.scrollIntoView({ block: 'nearest' }); }, [chat.length]);
-
-  const add = (question, reply) => setChat((old) => [...old, { from: 'you', text: question }, { from: 'montra', ...reply }].slice(-60));
   const send = (value) => {
     if (!value.trim()) return;
-    add(value.trim(), answer(value, app.state, app.view));
+    add(app, value.trim(), answer(value, app.state, view));
     setText('');
   };
   return html`<div class="chat">
     <div class="talk">
-      ${!chat.length && html`<div class="ideas"><h2>${ideas.length ? 'Suggestions' : 'Try Asking'}</h2>
-        ${ideas.length > 0 && html`<ul>${ideas.map((item) => html`<li key=${item.id}><button type="button" onClick=${() => add(item.title, fromSuggestion(item))}><${Badge} name=${item.topic} /><span class="grow"><small>${item.topic}</small><strong>${item.title}</strong></span><${Icon} name="next" size="18" /></button></li>`)}</ul>`}
-        ${ideas.length > 0 && html`<h2>Try Asking</h2>`}
-        <ul class="asks">${EXAMPLES.map(([icon, text]) => html`<li key=${text}><button type="button" onClick=${() => send(text)}><${Badge} icon=${icon} /><span class="grow">${text}</span></button></li>`)}</ul></div>`}
+      ${!chat.length && html`<div class="hello"><h2>What do you want to do?</h2>
+        ${view.safe >= 0 && !balanceUnknown(app.state) && html`<p>You can spend ${money(view.safe)} until ${shortDate(view.until)}.</p>`}
+        <ul>${EXAMPLES.map((example) => html`<li key=${example}><button type="button" onClick=${() => send(example)}>${example}</button></li>`)}</ul></div>`}
       <ol class="messages" aria-live="polite">${chat.map((m, i) => (m.from === 'you'
         ? html`<li class="you" key=${i}><span class="sr">You: </span>${m.text}</li>`
         : html`<${Reply} key=${i} app=${app} message=${m} update=${(change) => setChat((old) => old.map((x, n) => (n === i ? { ...x, ...change } : x)))} />`))}</ol>
@@ -98,14 +98,19 @@ export function Chat({ app }) {
     </div>
     <div class="ask">
       <form onSubmit=${(e) => { e.preventDefault(); send(text); }}>
-        <label class="sr" for=${`ask-${app.panel ? 'panel' : 'page'}`}>Tell or ask Montra</label>
-        <input id=${`ask-${app.panel ? 'panel' : 'page'}`} value=${text} maxLength="300" autoComplete="off" enterKeyHint="send" placeholder="Tell or ask Montra" onChange=${(e) => setText(e.target.value)} />
+        <label class="sr" for="ask">Tell or ask Montra</label>
+        <input id="ask" value=${text} maxLength="300" autoComplete="off" enterKeyHint="send" placeholder="Tell or ask Montra" onChange=${(e) => setText(e.target.value)} />
         <button class="primary icon-button" aria-label="Send"><${Icon} name="send" /></button>
       </form>
-      <p class="hint">Answers come from built-in rules and your own records. No AI service is connected yet, and nothing changes until you confirm.
-        ${chat.length > 0 && html` <button type="button" class="link" onClick=${() => setChat([])}>Clear chat</button>`}</p>
+      <p class="hint">Answers come from your own records, not an AI service. Nothing changes until you confirm.</p>
     </div>
   </div>`;
+}
+
+export function ForYou({ app }) {
+  const ideas = suggestions(app.state, app.view);
+  return ideas.length > 0 && html`<section class="for-you"><div class="section-head"><h2>For You</h2></div>
+    <ul>${ideas.map((item) => html`<li key=${item.id}><button type="button" onClick=${() => add(app, item.title, fromSuggestion(item))}><${Badge} name=${item.topic} /><span class="grow">${item.title}</span><${Icon} name="next" size="16" /></button></li>`)}</ul></section>`;
 }
 
 export function WhatICanUse({ app }) {
@@ -116,8 +121,10 @@ export function WhatICanUse({ app }) {
     setFailure('');
     try { await app.act('Preferences saved', 'PUT', 'settings', { preferences: { use: { ...preferences.use, [topic]: on } } }); } catch (error) { setFailure(error.message); }
   };
-  return html`<section><h2>Data Access</h2>
+  const on = topics.filter(([topic]) => allowed(app.state, topic)).length;
+  return html`<section class="access"><details><summary><span class="grow">Data Access</span><small>${on} of ${topics.length} on</small></summary>
+    <p class="hint">What Montra may look at when it answers.</p>
     ${topics.map(([topic, label]) => html`<label class="check" key=${topic}><input type="checkbox" checked=${allowed(app.state, topic)} onChange=${(e) => set(topic, e.target.checked)} /><span>${label}</span></label>`)}
     ${failure && html`<p class="error" role="alert">${failure}</p>`}
-    <button type="button" class="link" onClick=${() => app.open('lifestyle')}>Edit lifestyle preferences</button></section>`;
+    <button type="button" class="link" onClick=${() => app.open('lifestyle')}>Edit lifestyle preferences</button></details></section>`;
 }

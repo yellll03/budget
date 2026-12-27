@@ -1,6 +1,6 @@
 {
   "name": "montra",
-  "version": "6.7.0",
+  "version": "7.0.0",
   "description": "A personal finance companion that shows what you can safely spend",
   "type": "module",
   "private": true,

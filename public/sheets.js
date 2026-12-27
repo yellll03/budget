@@ -6,6 +6,7 @@ import { addDays, addMonths, daysBetween } from './dates.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
+import { AccountForm, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
 import { balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, savingProblem, savingWarning, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
@@ -19,13 +20,14 @@ function Transaction({ app, draft = {} }) {
   const categories = [...state.categories].sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
   const before = editing ? state.transactions.find((t) => t.id === draft.id) : undefined;
   return html`<${Form}
-    initial=${{ type: 'expense', date: state.today, ...draft }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
+    initial=${{ type: 'expense', date: state.today, account_id: usualAccount(state, draft.type), ...draft }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
     fields=${[
       ...(draft.bill_due ? [] : [{ name: 'type', label: 'Type', kind: 'choice', options: [['expense', 'Expense'], ['income', 'Income']] }]),
       { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: !editing, warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
       { name: 'category_id', label: 'Category', kind: 'chips', numeric: true, options: [...categories.map((c) => [c.id, c.name]), ['', 'Uncategorized']], show: (v) => v.type !== 'income' && !draft.bill_due },
       { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)),
         quick: [[state.today, 'Today'], [addDays(state.today, -1), 'Yesterday']] },
+      ...accountField(app.view, 'everyday', 'Account'),
       { name: 'note', label: 'Description', max: 120 },
     ]}
     onSubmit=${(v) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v })}
@@ -71,10 +73,11 @@ function Pay({ app, bill }) {
   const [part, setPart] = useState(false);
   return html`
     <${Facts} facts=${[['Due date', fullDate(bill.due_date)], ['Remaining amount', money(left)], ...(bill.kind === 'installment' ? [['Payment', `${bill.payments_made + 1} of ${bill.payments}`]] : [])]} />
-    <${Form} key=${part} submit="Record Payment" initial=${{ amount: part ? undefined : left, date: state.today }}
+    <${Form} key=${part} submit="Record Payment" initial=${{ amount: part ? undefined : left, date: state.today, account_id: usualAccount(state, 'bill') }}
       fields=${[
         ...(part ? [{ name: 'amount', label: 'Amount Paid', kind: 'money', required: true, check: (v) => (parseMoney(v) > left ? `Amount must not exceed ${money(left)}.` : '') }] : []),
         { name: 'date', label: 'Payment Date', kind: 'date', required: true, latest: state.today, check: notFuture(state.today) },
+        ...accountField(app.view, 'everyday', 'Paid From'),
       ]}
       secondary=${html`<button type="button" class="link" onClick=${() => setPart(!part)}>${part ? 'Pay in full' : 'Make a partial payment'}</button>`}
       onSubmit=${(v) => app.act(v.amount && v.amount < left ? 'Partial payment recorded' : `${bill.name} paid`, 'POST', `bills/${bill.id}/pay`, { amount: left, ...v })} />
@@ -108,10 +111,11 @@ const Income = ({ app, source = {} }) => html`<${Form}
     run: () => app.act(`${source.name} deleted`, 'DELETE', `income/${source.id}`),
   }} />`;
 
-const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initial=${{ amount: source.amount, date: app.state.today }}
+const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initial=${{ amount: source.amount, date: app.state.today, account_id: usualAccount(app.state, 'income') }}
   fields=${[
     { name: 'amount', label: 'Amount Received', kind: 'money', required: true },
     { name: 'date', label: 'Date Received', kind: 'date', required: true, latest: app.state.today, check: notFuture(app.state.today) },
+    ...accountField(app.view, 'everyday', 'Received In'),
   ]}
   onSubmit=${(v) => app.act(`${source.name} added`, 'POST', `income/${source.id}/receive`, v)} />`;
 
@@ -130,7 +134,7 @@ function Goal({ app, goal = {} }) {
     if (finish) return html`<p class=${`forecast ${late ? 'behind' : ''}`} role="status">At this rate you reach it in <strong>${shortDate(finish, true)}</strong>${v.deadline ? (late ? `, after your target date. ${money(suggested ?? left)} a month would make it.` : ', in time for your target date.') : '.'}</p>`;
     return suggested ? html`<p class="forecast" role="status">Save <strong>${money(suggested)}</strong> a month to reach it by ${shortDate(v.deadline, true)}.</p>` : null;
   };
-  return html`<${Form} initial=${goal} submit=${goal.id ? 'Save Changes' : 'Add Goal'}
+  return html`<${Form} initial=${{ account_id: goal.id ? undefined : state.accounts.find((a) => a.use === 'savings' && a.counted)?.id, ...goal }} submit=${goal.id ? 'Save Changes' : 'Add Goal'}
     fields=${[
       ...(goal.id ? [named('Goal Name')] : goalFields),
       { name: 'target', label: 'Target Amount', kind: 'money', required: true,
@@ -138,6 +142,7 @@ function Goal({ app, goal = {} }) {
       ...(goal.id ? [] : [{ name: 'saved', label: 'Amount Already Saved', kind: 'money', check: (value, v) => (parseMoney(value) > parseMoney(v.target) ? 'Amount already saved cannot exceed the target.' : '') }]),
       { name: 'plan', label: 'Monthly Contribution', kind: 'money' },
       { name: 'deadline', label: 'Target Date', kind: 'date', check: mustBeFuture(state.today, goal.deadline) },
+      ...accountField(view, 'savings', 'Keep Money In'),
     ]}
     onSubmit=${(v) => { const ready = goal.id ? v : goalName(v); return app.act(goal.id ? 'Changes saved' : `${ready.name.trim()} added`, goal.id ? 'PUT' : 'POST', `goals${goal.id ? `/${goal.id}` : ''}`, ready); }}
     remove=${goal.id && {
@@ -155,9 +160,10 @@ function Bills({ app }) {
 
 const Move = ({ app, goal, direction }) => html`
   <${Facts} facts=${direction === 'in' ? [['Current balance', money(app.view.cash)], ['Planned contribution', money(goal.still_to_save)]] : [['Saved', money(goal.saved)]]} />
-  <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ amount: direction === 'in' && app.view.cash > 0 ? Math.min(goal.still_to_save, app.view.cash) || undefined : undefined }}
+  <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ account_id: [...app.view.accounts].filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance)[0]?.id, amount: direction === 'in' && app.view.cash > 0 ? Math.min(goal.still_to_save, app.view.cash) || undefined : undefined }}
     fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: true, check: savingProblem(goal, app.view.cash, direction),
-      warn: (value) => (direction === 'in' ? savingWarning(goal, app.view, value) : '') }]}
+      warn: (value) => (direction === 'in' ? savingWarning(goal, app.view, value) : '') },
+      ...accountField(app.view, 'everyday', direction === 'in' ? 'Take From' : 'Return To')]}
     onSubmit=${(v) => app.act(direction === 'in' ? 'Added to savings' : 'Moved back to cash', 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
   <p class="hint">${direction === 'in' ? 'This amount is set aside and is not counted as an expense.' : 'This amount returns to your current balance.'}</p>`;
 
@@ -197,7 +203,7 @@ const Plans = ({ app, action }) => html`
 
 const count = (list, word) => `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
 const Erase = ({ app }) => html`
-  <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : `This removes ${[count(app.state.transactions, 'transaction'), count(app.state.bills, 'bill'), count(app.state.goals, 'goal'), count(app.state.notes, 'note')].filter((x) => !x.startsWith('0 ')).map((x) => `${x}, `).join('')}your income sources and your budgets. Your account stays. You can undo this right after.`}</p>
+  <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : `This removes ${[count(app.state.transactions, 'transaction'), count(app.state.bills, 'bill'), count(app.state.goals, 'goal'), count(app.state.accounts, 'account'), count(app.state.notes, 'note')].filter((x) => !x.startsWith('0 ')).map((x) => `${x}, `).join('')}your income sources and your budgets. Your account stays. You can undo this right after.`}</p>
   <${Form} danger fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>${app.state.settings.sample ? 'Keep Sample Data' : 'Keep My Records'}</button>`}
     onSubmit=${() => app.act('Records cleared', 'POST', 'erase')} />`;
 
@@ -227,7 +233,10 @@ const Working = ({ app }) => {
   const short = view.safe < 0;
   return html`<p class="lead">Money for your bills and savings until ${shortDate(view.until)} is set aside first. What is left is yours to use.</p>
     <${Statement} rows=${[['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ['safe', short ? 'Short by' : 'You can spend', Math.abs(view.safe)]]} />
-    ${!short && html`<p class="hint">Spread over ${view.days} ${view.days === 1 ? 'day' : 'days'}, that is ${money(Math.floor(view.per_day / 100) * 100)} a day.</p>`}`;
+    ${!short && html`<p class="hint">Spread over ${view.days} ${view.days === 1 ? 'day' : 'days'}, that is ${money(Math.floor(view.per_day / 100) * 100)} a day.</p>`}
+    ${view.accounts.some((a) => a.use === 'everyday') && html`<h2>What is in your balance</h2>
+      <${Facts} facts=${[...view.accounts.filter((a) => a.use === 'everyday').map((a) => [a.name, money(a.balance)]), ...(view.loose ? [['Not in an account', money(view.loose)]] : [])]} />
+      <p class="hint">Savings accounts are never counted as money to spend.</p>`}`;
 };
 
 /** Type a price to see what buying it today would leave. Nothing is saved until it's added. */
@@ -248,6 +257,8 @@ function Afford({ app }) {
 }
 
 const SHEETS = {
+  account: [(p) => (p.account?.id ? `Edit ${p.account.name}` : 'Add Account'), AccountForm], 'check-balance': [() => 'Update Balance', CheckBalance],
+  transfer: [() => 'Transfer Between Accounts', Transfer], 'transfer-done': [() => 'Transfer', TransferDone],
   'choose-bill': [() => 'Pay a Bill', ChooseBill], 'choose-goal': [() => 'Save Money', ChooseGoal],
   working: [() => 'How This Is Calculated', Working], afford: [() => 'Can I Buy It?', Afford],
   note: [(p) => (p.note?.id ? 'Edit Note' : 'New Note'), Note],

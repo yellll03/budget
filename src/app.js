@@ -41,6 +41,12 @@ function buildRoutes() {
     ['PUT', '/api/goals/:id', ({ budget, id, body }) => budget.saveGoal(id, body)],
     ['DELETE', '/api/goals/:id', ({ budget, id }) => budget.deleteGoal(id)],
     ['POST', '/api/goals/:id/moves', ({ budget, id, body }) => budget.moveGoalMoney(id, body)],
+    ['POST', '/api/accounts', ({ budget, body }) => budget.saveAccount(null, body)],
+    ['PUT', '/api/accounts/:id', ({ budget, id, body }) => budget.saveAccount(id, body)],
+    ['DELETE', '/api/accounts/:id', ({ budget, id }) => budget.deleteAccount(id)],
+    ['POST', '/api/accounts/:id/check', ({ budget, id, body }) => budget.checkBalance(id, body)],
+    ['POST', '/api/transfers', ({ budget, body }) => budget.transfer(body)],
+    ['DELETE', '/api/transfers/:id', ({ budget, id }) => budget.deleteTransfer(id)],
     ['POST', '/api/notes', ({ budget, body }) => budget.saveNote(null, body)],
     ['PUT', '/api/notes/:id', ({ budget, id, body }) => budget.saveNote(id, body)],
     ['DELETE', '/api/notes/:id', ({ budget, id }) => budget.deleteNote(id)],
@@ -99,7 +105,11 @@ async function sendFile(response, pathname) {
   response.end(content);
 }
 
-const readToken = (request) => /(?:^|;\s*)baon_session=([\w-]+)/.exec(request.headers.cookie ?? '')?.[1];
+// The second name is the cookie from before the rename, so nobody is signed out by it. It can go after SESSION_DAYS.
+const COOKIE = 'montra_session';
+const OLD_COOKIE = 'baon_session';
+const readToken = (request) => [COOKIE, OLD_COOKIE]
+  .map((name) => new RegExp(`(?:^|;\\s*)${name}=([\\w-]+)`).exec(request.headers.cookie ?? '')?.[1]).find(Boolean);
 
 /**
  * accounts    what openAccounts() returns
@@ -115,8 +125,10 @@ export function createApp({ accounts, online = false, inviteCode = '' }) {
   /** Without `remember`, the cookie has no end date and the browser drops it when it closes. */
   function setCookie(response, token, remember = true) {
     const age = !token ? '; Max-Age=0' : remember ? `; Max-Age=${SESSION_DAYS * 86_400}` : '';
-    response.setHeader('Set-Cookie',
-      `baon_session=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax${age}${online ? '; Secure' : ''}`);
+    const rest = `; Path=/; HttpOnly; SameSite=Lax${online ? '; Secure' : ''}`;
+    const cookies = [`${COOKIE}=${token ?? ''}${rest}${age}`];
+    if (response.req.headers.cookie?.includes(OLD_COOKIE)) cookies.push(`${OLD_COOKIE}=${rest}; Max-Age=0`);
+    response.setHeader('Set-Cookie', cookies);
   }
 
   /** The routes that work without being signed in. Returns undefined for any other route. */

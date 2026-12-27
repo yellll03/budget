@@ -194,7 +194,7 @@ export function openAccounts(dataDir, today) {
     await confirmPassword(userId, input.password);
     run('DELETE FROM users WHERE id = ?', userId);
     closeBudget(userId);
-    for (const ending of ['', '.before-montra']) rmSync(budgetFile(userId) + ending, { force: true });
+    for (const ending of ['', '.before-montra', '.before-accounts']) rmSync(budgetFile(userId) + ending, { force: true });
   }
 
   function close() {

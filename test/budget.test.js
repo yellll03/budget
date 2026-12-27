@@ -13,7 +13,8 @@ import { nextDate, startOfWeek, todayIn } from '../src/dates.js';
 import { calendarDays, lookAhead, monthGrid } from '../public/calendar-data.js';
 import { overview, purchase, splitPayments, obligations } from '../public/money.js';
 import { openDatabase } from '../src/db.js';
-import { openDatabase as openOldDatabase } from './baon-v3-db.js';
+import { openDatabase as openOldDatabase } from './v3-db.js';
+import { openDatabase as openVersion5 } from './v5-db.js';
 
 // Every test runs on Wednesday 14 January 2026 with a fresh temporary
 // folder, signed in as "tester".
@@ -56,7 +57,7 @@ function stop() {
 beforeEach(async () => {
   today = '2026-01-14';
   cookie = '';
-  folder = mkdtempSync(join(tmpdir(), 'baon-'));
+  folder = mkdtempSync(join(tmpdir(), 'montra-'));
   await start();
   cookie = (await signUp('tester')).session;
 });
@@ -270,13 +271,146 @@ describe('notes and calendar', () => {
   });
   it('adds notes to a file from the version before', async () => {
     const file = join(folder, 'v4.db');
-    const db = openDatabase(file, today);
+    const db = openVersion5(file, today);
     db.exec("DROP TABLE notes; INSERT INTO goals (name, target) VALUES ('Trip', 100); PRAGMA user_version = 4");
     db.close();
     const again = openDatabase(file, today);
     assert.equal(again.prepare('SELECT COUNT(*) AS n FROM notes').get().n, 0);
     assert.equal(again.prepare('SELECT name FROM goals').get().name, 'Trip');
     again.close();
+  });
+});
+
+describe('accounts and net savings', () => {
+  const add = (name, balance, use = 'everyday', extra = {}) => api('POST', '/api/accounts', { name, type: 'bank', use, balance, ...extra });
+  const named = (v, name) => v.accounts.find((a) => a.name === name);
+  const id = async (name) => named(await view(), name).id;
+
+  it('adds up in the sample month, with money held for family left out', async () => {
+    await api('POST', '/api/sample');
+    const v = await view();
+    assert.deepEqual(v.accounts.map((a) => a.balance / 100), [18000, 4500, 5000, 19500, 6500, 2000]);
+    assert.deepEqual([v.loose, v.loose_goals, v.all_money, v.not_counted, v.net], [0, 0, P(55500), P(5000), P(38400)]);
+    assert.equal(v.net_savings_part + v.net_everyday_part, v.net);
+  });
+  it('turning an account off changes net savings only', async () => {
+    await api('POST', '/api/sample');
+    const before = await view();
+    await api('PUT', `/api/accounts/${await id('GCash')}`, { counted: false });
+    const v = await view();
+    assert.deepEqual([v.net, v.safe, v.cash], [before.net - P(6500), before.safe, before.cash]);
+    await api('PUT', `/api/accounts/${await id('GCash')}`, { counted: true });
+    assert.equal((await view()).net, before.net);
+  });
+  it('gives net savings without any accounts', async () => {
+    await earn(P(1000));
+    const v = await view();
+    assert.deepEqual([v.net, v.loose], [P(1000), P(1000)]);
+  });
+  it('takes a new everyday account from money already recorded before adding more', async () => {
+    await earn(P(1000));
+    await add('GCash', P(600));
+    let v = await view();
+    assert.deepEqual([v.cash, v.loose, v.net], [P(1000), P(400), P(1000)]);
+    await add('BPI', P(900));
+    v = await view();
+    assert.deepEqual([v.cash, v.loose, v.net], [P(1500), 0, P(1500)]);
+  });
+  it('adds savings without making them spendable', async () => {
+    await earn(P(1000));
+    await add('BDO', P(5000), 'savings');
+    const v = await view();
+    assert.deepEqual([v.cash, v.safe, v.net], [P(1000), P(1000), P(6000)]);
+  });
+  it('does not count goal money twice when its account is chosen', async () => {
+    await earn(P(1000));
+    await api('POST', '/api/goals', { name: 'Trip', target: P(5000), saved: P(2000) });
+    const [goal] = (await state()).goals;
+    await add('BDO', P(3000), 'savings', { goal_ids: [goal.id] });
+    let v = await view();
+    assert.deepEqual([named(v, 'BDO').balance, named(v, 'BDO').free, v.net, v.cash], [P(3000), P(1000), P(4000), P(1000)]);
+    await add('GCash', P(1000));
+    await api('POST', `/api/goals/${goal.id}/moves`, { direction: 'in', amount: P(500), account_id: await id('GCash') });
+    v = await view();
+    assert.deepEqual([named(v, 'BDO').balance, named(v, 'GCash').balance, v.cash, v.net], [P(3500), P(500), P(500), P(4000)]);
+    // Moving the goal to another account takes its money along.
+    await add('Maya', 0, 'savings');
+    await api('PUT', `/api/goals/${goal.id}`, { name: 'Trip', target: P(5000), account_id: await id('Maya') });
+    v = await view();
+    assert.deepEqual([named(v, 'BDO').balance, named(v, 'Maya').balance, v.net], [P(1000), P(2500), P(4000)]);
+    assert.ok((await api('POST', '/api/transfers', { from_id: await id('Maya'), to_id: await id('GCash'), amount: P(100), date: today })).data.fields.amount);
+  });
+  it('a transfer is not income or spending, but its fee is', async () => {
+    await add('BPI', P(2000));
+    await add('GCash', P(100));
+    await add('BDO', P(500), 'savings');
+    const [bpi, gcash, bdo] = [await id('BPI'), await id('GCash'), await id('BDO')];
+    const move = (from_id, to_id, amount, fee) => api('POST', '/api/transfers', { from_id, to_id, amount, fee, date: today });
+    await move(bpi, gcash, P(1000), P(15));
+    let v = await view();
+    assert.deepEqual([named(v, 'BPI').balance, named(v, 'GCash').balance, v.spent, v.received, v.cash, v.loose], [P(985), P(1100), P(15), 0, P(2085), 0]);
+    await move(gcash, bdo, P(100));
+    v = await view();
+    assert.deepEqual([v.cash, named(v, 'BDO').balance, v.net, v.loose], [P(1985), P(600), P(2585), 0]);
+    await move(bdo, gcash, P(200), P(10));
+    v = await view();
+    assert.deepEqual([v.cash, named(v, 'BDO').balance, named(v, 'GCash').balance, v.net, v.loose], [P(2185), P(390), P(1200), P(2575), 0]);
+    assert.ok((await move(bpi, bpi, P(1))).data.fields.to_id);
+    assert.ok((await move(bpi, gcash, P(99999))).data.fields.amount);
+    assert.ok((await move(bdo, bdo + 99, P(1))).status === 404);
+  });
+  it('checks a balance: corrects it, or records what was missed', async () => {
+    await add('GCash', P(1000));
+    const gcash = await id('GCash');
+    const check = (balance, how) => api('POST', `/api/accounts/${gcash}/check`, { balance, how });
+    await check(P(900), 'correct');
+    let v = await view();
+    assert.deepEqual([v.cash, v.spent, named(v, 'GCash').balance], [P(900), 0, P(900)]);
+    await check(P(850), 'record');
+    v = await view();
+    assert.deepEqual([v.cash, v.spent, named(v, 'GCash').balance], [P(850), P(50), P(850)]);
+    // Spending recorded without an account explains a lower balance, so it is not taken off twice.
+    await spend(P(50));
+    assert.equal((await view()).loose, -P(50));
+    await check(P(800), 'record');
+    v = await view();
+    assert.deepEqual([v.cash, v.loose, v.spent], [P(800), 0, P(100)]);
+  });
+  it('keeps the money when an everyday account is deleted, and undo brings it all back', async () => {
+    await api('POST', '/api/sample');
+    const { undo } = (await api('DELETE', `/api/accounts/${await id('GCash')}`)).data;
+    let v = await view();
+    assert.deepEqual([v.cash, v.loose, v.net], [P(28000), P(6500), P(38400)]);
+    await api('POST', '/api/undo', { token: undo });
+    v = await view();
+    assert.deepEqual([v.loose, named(v, 'GCash').balance, v.net], [0, P(6500), P(38400)]);
+  });
+  it('only accepts accounts of the right kind', async () => {
+    await add('BDO', P(100), 'savings');
+    const bdo = await id('BDO');
+    assert.ok((await spend(P(10), { account_id: bdo })).data.fields.account_id);
+    assert.ok((await add('bdo', P(1))).data.fields.name);
+    assert.ok((await add('X', -1)).data.fields.balance);
+    assert.equal((await api('GET', '/api/state')).data.state.accounts.length, 1);
+  });
+  it('upgrades a version 5 file without changing any figure', async () => {
+    const file = join(folder, 'v5.db');
+    const old = openVersion5(file, today);
+    old.exec("INSERT INTO goals (name, target) VALUES ('Trip', 100000); INSERT INTO goal_moves (goal_id, amount, date) VALUES (1, 5000, '2026-01-02')");
+    old.exec("INSERT INTO transactions (type, amount, date) VALUES ('income', 90000, '2026-01-02'); UPDATE settings SET opening_cash = 1000");
+    old.close();
+    const { createBudget } = await import('../src/budget.js');
+    const db = openDatabase(file, today);
+    const v = overview(createBudget(db, () => today).getState().state);
+    assert.deepEqual([v.cash, v.protected_savings, v.net], [86000, 5000, 91000]);
+    db.close();
+  });
+  it('stays signed in with a cookie from before the rename', async () => {
+    const token = cookie.split('=')[1];
+    cookie = `baon_session=${token}`;
+    assert.equal((await api('GET', '/api/state')).status, 200);
+    const out = await api('POST', '/api/signout');
+    assert.match(out.setCookie, /montra_session=;.*baon_session=;/);
   });
 });
 
@@ -371,8 +505,8 @@ describe('accounts', () => {
     });
   }
   it('accepts ordinary emails and ignores spaces and capitals around them', async () => {
-    cookie = (await signUp('juan', { email: '  Juan.dela-Cruz+baon@Mail.Example.PH ' })).session;
-    assert.equal((await api('GET', '/api/session')).data.email, 'juan.dela-cruz+baon@mail.example.ph');
+    cookie = (await signUp('juan', { email: '  Juan.dela-Cruz+budget@Mail.Example.PH ' })).session;
+    assert.equal((await api('GET', '/api/session')).data.email, 'juan.dela-cruz+budget@mail.example.ph');
   });
   for (const password of ['sh@rt', 'no-Numb3r12', 'letters1only', '1357-9135', 'has space@', 'xx-someone-99', 'password!!', '']) {
     it(`refuses the password "${password}"`, async () => {
@@ -460,7 +594,7 @@ describe('accounts', () => {
     await start({ online: true });
     assert.match((await signUp('online')).setCookie, /HttpOnly; SameSite=Lax; .*Secure/);
   });
-  it('upgrades a Baon budget to Montra without losing anything', async () => {
+  it('upgrades a first-version budget without losing anything', async () => {
     stop();
     rmSync(folder, { recursive: true });
     const file = join(folder, 'budget.db');
@@ -483,7 +617,7 @@ describe('accounts', () => {
     assert.deepEqual([v.received, v.spent, v.cash, v.protected_savings], [150000, 12345, 150000 - 12345 - 20000, 20000]);
     assert.deepEqual([s.categories[0].name, v.categories[0].cycle_plan, v.categories[0].spent], ['Food', 50000, 12345]);
     assert.deepEqual([s.income[0].amount, s.income[0].next_date], [150000, '2026-01-19']);
-    assert.deepEqual([v.reserved, v.safe], [9900, 150000 - 12345 - 20000 - 9900]); // same answer Baon gave
+    assert.deepEqual([v.reserved, v.safe], [9900, 150000 - 12345 - 20000 - 9900]); // same answer the first version gave
     assert.ok(existsSync(join(folder, 'users', '1.db')));
     cookie = (await signUp('second')).session;
     assert.equal((await state()).transactions.length, 0);

@@ -111,6 +111,40 @@ export function goalProgress(state, goal, cycle) {
   };
 }
 
+// ---------- Accounts ----------
+
+/**
+ * What each account holds, and what is left over once everyone's money has a place.
+ *   loose       everyday money not in any account (below zero when spending was recorded without one)
+ *   loose_goals goal money not in any account
+ *   net         what is counted, less the bills that are already owed
+ */
+export function accountBalances(state, cash, reserved) {
+  const { accounts = [], transfers = [] } = state;
+  const list = accounts.map((account) => {
+    const { id } = account;
+    const forGoals = sum(state.moves.filter((m) => m.kept_in === id), (m) => m.amount);
+    const balance = account.opening + forGoals
+      + sum(state.transactions.filter((t) => t.account_id === id), (t) => (t.type === 'income' ? t.amount : -t.amount))
+      - sum(state.moves.filter((m) => m.account_id === id), (m) => m.amount)
+      + sum(transfers.filter((t) => t.to_id === id), (t) => t.amount)
+      - sum(transfers.filter((t) => t.from_id === id), (t) => t.amount);
+    return { ...account, balance, for_goals: forGoals, free: balance - forGoals };
+  });
+  const total = (rows) => sum(rows, (a) => a.balance);
+  const everyday = list.filter((a) => a.use === 'everyday');
+  const savings = list.filter((a) => a.use === 'savings');
+  const loose = cash - total(everyday);
+  const looseGoals = sum(state.moves.filter((m) => m.kept_in == null), (m) => m.amount);
+  const all = total(list) + loose + looseGoals;
+  const notCounted = total(list.filter((a) => !a.counted));
+  return {
+    accounts: list, loose, loose_goals: looseGoals, all_money: all, not_counted: notCounted, net: all - notCounted - reserved,
+    net_savings_part: total(savings.filter((a) => a.counted)) + looseGoals,
+    net_everyday_part: total(everyday.filter((a) => a.counted)) + loose - reserved,
+  };
+}
+
 // ---------- The whole picture ----------
 
 export function overview(state) {
@@ -121,7 +155,8 @@ export function overview(state) {
 
   const protectedSavings = sum(state.moves, (m) => m.amount);
   // Money moved to savings leaves cash once, here. It is never also an expense.
-  const cash = state.settings.opening_cash + total(state.transactions, 'income') - total(state.transactions, 'expense') - protectedSavings;
+  const cash = state.settings.opening_cash + total(state.transactions, 'income') - total(state.transactions, 'expense') - protectedSavings
+    + sum(state.transfers ?? [], (t) => t.cash_change);
 
   const due = obligations(state, until);
   const reserved = sum(due, (item) => item.left);
@@ -141,6 +176,7 @@ export function overview(state) {
   const billsPaid = total(inCycle.filter((t) => t.bill_due), 'expense');
 
   return {
+    ...accountBalances(state, cash, reserved),
     cycle, until, days, cash, reserved, to_save: toSave, safe,
     per_day: safe > 0 ? Math.floor(safe / days) : 0,
     received: total(inCycle, 'income'), spent: total(inCycle, 'expense'), protected_savings: protectedSavings,
