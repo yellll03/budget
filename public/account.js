@@ -76,6 +76,7 @@ function GoogleButton({ firebase, label, onEnter, onConnect }) {
 }
 
 /** The code in a password reset link, such as /?mode=resetPassword&oobCode=abc */
+export const fromLink = () => Boolean(resetCode()) || cameBack();
 export const resetCode = () => { const query = new URLSearchParams(window.location.search); return query.get('mode') === 'resetPassword' ? query.get('oobCode') : null; };
 
 function Reset({ code, onDone, onAgain }) {
@@ -98,9 +99,9 @@ const Frame = ({ title, lead, children }) => html`<div class="entry">
 /** Back from Firebase's page, where the new password was set. */
 const cameBack = () => new URLSearchParams(window.location.search).get('reset') === 'done';
 
-export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
+export function Entry({ onEnter, inviteOnly, notice: message, firebase, first = 'sign-in' }) {
   const [code] = useState(resetCode);
-  const [mode, setMode] = useState(code && firebase ? 'reset' : 'sign-in');
+  const [mode, setMode] = useState(code && firebase ? 'reset' : first);
   const [notice, setNotice] = useState(cameBack() ? 'Sign in with the password you just set.' : message);
   const [proof, setProof] = useState(null); // a sign-in whose new password is too weak for Montra
   useEffect(() => { if (cameBack()) window.history.replaceState(null, '', window.location.pathname); }, []);

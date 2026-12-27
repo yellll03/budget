@@ -2,7 +2,7 @@
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
 import { Guard, Icon, api, openSheet } from './ui.js';
 import { Mark, Wordmark } from './brand.js';
-import { AccountSheet, Entry, Welcome, resetCode } from './account.js';
+import { AccountSheet, Entry, Welcome, fromLink, resetCode } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Accounts, canTransfer } from './accounts-page.js';
 import { Calendar } from './calendar.js';
@@ -11,6 +11,7 @@ import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
 import { lookAhead } from './calendar-data.js';
 import { keepOn } from './reminders.js';
+import { Landing } from './landing.js';
 import { hideMoney, longDate, shortDate, useCurrency } from './format.js';
 
 const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['jar', 'Savings Jar'], ['assistant', 'Assistant']];
@@ -45,6 +46,7 @@ function App() {
   const [state, setState] = useState(null);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
+  const [form, setForm] = useState(() => (fromLink() ? 'sign-in' : null)); // null shows the landing page to people who are signed out
   const [page, setPage] = useState(pageFromAddress);
   const [tab, setTab] = useState('plan');
   const [day, setDay] = useState(null);
@@ -170,7 +172,8 @@ function App() {
     return html`<div class="center"><${Wordmark} height="30" /><p>${failure}</p><button type="button" class="primary" onClick=${load}>Try Again</button></div>`;
   }
   if (!session) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
-  if (!session.username || (session.firebase && resetCode())) return html`<${Entry} inviteOnly=${session.invite_only} firebase=${session.firebase} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
+  if (!session.username && !form && !notice) return html`<${Landing} start=${(which) => { setForm(which); window.scrollTo(0, 0); }} />`;
+  if (!session.username || (session.firebase && resetCode())) return html`<${Entry} first=${form ?? 'sign-in'} inviteOnly=${session.invite_only} firebase=${session.firebase} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
   if (!state) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
 
   const app = {
