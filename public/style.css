@@ -469,6 +469,11 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
 .cats p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .cats .num { font-weight: 600; } .cats small { font-weight: 400; }
 
+.blank { background: var(--white); border: 1px solid var(--line); border-radius: 20px; padding: clamp(32px, 8vh, 72px) 24px; display: grid; justify-items: center; gap: 10px; text-align: center; }
+.blank .badge { width: 60px; height: 60px; border-radius: 18px; }
+.blank h2 { font-size: 1.375rem; font-weight: 700; margin-top: 6px; }
+.blank p { color: var(--muted); max-width: 440px; margin-bottom: 8px; }
+
 /* How pages fill the space. These follow the width left for the page, not the window,
    so they still fit when the assistant or a browser side panel is open. */
 @container page (max-width: 799px) { .roomy { display: none; } .assistant-page aside { order: 2; } }
@@ -479,7 +484,8 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
   .first .start li button { height: 100%; min-height: 96px; border: 1px solid var(--line) !important; border-radius: 16px; padding: 16px; }
   .first .start li button:hover { background: var(--teal-soft); }
   .split { grid-template-columns: minmax(0, 1fr) minmax(260px, 330px); }
-  .split.plan { grid-template-columns: minmax(270px, 1fr) minmax(0, 1.75fr); }
+  .split:not(:has(> aside)) { grid-template-columns: minmax(0, 1fr); }
+  .frame .split.plan { grid-template-columns: minmax(270px, 1fr) minmax(0, 1.75fr); }
   .split.plan { align-items: stretch; }
   .plan .roomy > section { height: 100%; }
   .home-grid .row { min-height: 54px; padding-block: 7px; }
@@ -490,7 +496,7 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
   .pockets { margin-top: 16px; }
   .shortcuts i { width: 54px; height: 54px; border-radius: 18px; }
   .cats { gap: 11px; }
-  .split.even, .thirds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .frame .split.even, .thirds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .thirds > :nth-child(2) { grid-row: span 2; }
   .tiles .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 4px 28px; }
   .tiles .rows > li { border: 0; }

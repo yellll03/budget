@@ -151,6 +151,7 @@ function Plan({ app }) {
     ['Savings', view.savings_plan, view.savings_plan - view.to_save, 'saved', () => app.go('goals')],
   ].filter(([, plan, actual]) => plan + actual > 0);
   return html`<div class="split plan">
+    ${!parts.length && html`<${Section} title="Plan for This Cycle"><${Empty} title="Add your bills or give a category a budget, and your plan for this cycle will show here." action=${html`<div class="buttons"><button type="button" class="small primary" onClick=${() => app.open('bills')}>Add Bills</button><button type="button" class="small soft" onClick=${() => app.open('income')}>Add Income</button></div>`} /><//>`}
     ${parts.length > 0 && html`<${Section} title="Plan for This Cycle"><ul class="rows">
       ${parts.map(([name, plan, actual, word, open]) => html`<li key=${name}><button type="button" class="row stack" onClick=${open}>
         <span class="line"><span class="grow"><strong>${name}</strong></span><span class="num">${money(actual)} <small>${word}${plan > 0 ? ` of ${money(plan)}` : ''}</small></span></span>
@@ -206,6 +207,10 @@ function Transactions({ app }) {
   }
   const groups = [...byName].sort((a, b) => b[1] - a[1]).slice(0, 7);
   const received = total(list.filter((t) => t.type === 'income'));
+  if (!state.transactions.length) {
+    return html`<div class="blank"><${Badge} icon="coin" /><h2>No transactions yet</h2><p>Record what you spend and receive, and your totals will build up here.</p>
+      <button type="button" class="primary" onClick=${() => app.open('transaction')}>Add Your First Transaction</button></div>`;
+  }
   return html`<div class="split"><div>
     <div class="filters">
       <label class="search"><span class="sr">Search transactions</span><${Icon} name="search" size="18" /><input type="search" placeholder="Search" value=${text} onChange=${(e) => setText(e.target.value)} /></label>
@@ -216,7 +221,7 @@ function Transactions({ app }) {
     ${days.length > 0 && html`<div class="tx-list">${days.map((day) => html`<section class="by-day" key=${day.date}><h2>${longDate(day.date)}${day.date.slice(0, 4) !== state.today.slice(0, 4) ? `, ${day.date.slice(0, 4)}` : ''}</h2>
       <ul class="rows">${day.items.map((t) => html`<${TransactionRow} key=${t.id} app=${app} t=${t} />`)}</ul></section>`)}</div>`}
     ${list.length > limit && html`<button type="button" onClick=${() => setLimit(limit + 100)}>Show More</button>`}
-    ${!list.length && html`<${Empty} title=${state.transactions.length ? 'No matching transactions' : 'No transactions yet'} />`}</div>
+    ${!list.length && html`<${Empty} title="No matching transactions" />`}</div>
     ${list.length > 0 && html`<aside><${Section} title="Totals"><${Facts} facts=${[['Money in', money(received)], ['Money out', money(total(spent))], [received >= total(spent) ? 'Left over' : 'Overspent', money(Math.abs(received - total(spent)))]]} /><//>
       ${groups.length > 0 && html`<${Section} title="Where It Went"><ul class="cats">${groups.map(([name, amount]) => html`<li key=${name}><p><span>${name}</span><span class="num">${money(amount)}</span></p><${Meter} value=${amount} max=${total(spent)} label=${name} /></li>`)}</ul><//>`}</aside>`}</div>`;
 }
@@ -226,10 +231,13 @@ function Bills({ app }) {
   const groups = [['bill', 'Bills'], ['subscription', 'Subscriptions'], ['installment', 'Installments']];
   const open = state.bills.filter((b) => !b.paid);
   const done = state.bills.filter((b) => b.paid);
+  if (!state.bills.length) {
+    return html`<div class="blank"><${Badge} icon="bill" /><h2>No bills yet</h2><p>Add rent, utilities and subscriptions, and Montra will set the money aside before you spend it.</p>
+      <button type="button" class="primary" onClick=${() => app.open('bills')}>Add Your First Bills</button></div>`;
+  }
   const monthly = open.filter((b) => b.repeats !== 'never').reduce((n, b) => n + (b.repeats === 'weekly' ? Math.round((b.amount * 52) / 1200) * 100 : amountDue(b)), 0);
   const late = view.due.filter((d) => d.days < 0);
   return html`<div class="split bills"><div class="groups">
-    ${!state.bills.length && html`<${Empty} title="No bills added" action=${html`<button type="button" class="small" onClick=${() => app.open('bills')}>Add Bills</button>`} />`}
     ${groups.map(([kind, title]) => {
       const list = open.filter((b) => b.kind === kind);
       return list.length > 0 && html`<${Section} key=${kind} title=${title}><ul class="rows">${list.map((b) => {
@@ -246,7 +254,7 @@ function Bills({ app }) {
       })}</ul><//>`;
     })}
     ${done.length > 0 && html`<details><summary>Completed (${done.length})</summary><ul class="rows">${done.map((b) => html`<li key=${b.id}><button type="button" class="row" onClick=${() => app.open('bill', { bill: b })}><span class="grow"><strong>${b.name}</strong><small>Fully paid</small></span><span class="num">${money(b.total ?? b.amount)}</span></button></li>`)}</ul></details>`}</div>
-    ${state.bills.length > 0 && html`<aside><${Section} title="Summary"><${Facts} facts=${[[`Due by ${shortDate(view.until)}`, money(view.reserved)], ['Paid this cycle', money(view.bills_paid)], ['Usual monthly total', money(monthly)], ...(late.length ? [['Overdue', money(late.reduce((n, d) => n + d.left, 0))]] : [])]} /><//></aside>`}</div>`;
+    ${html`<aside><${Section} title="Summary"><${Facts} facts=${[[`Due by ${shortDate(view.until)}`, money(view.reserved)], ['Paid this cycle', money(view.bills_paid)], ['Usual monthly total', money(monthly)], ...(late.length ? [['Overdue', money(late.reduce((n, d) => n + d.left, 0))]] : [])]} /><//></aside>`}</div>`;
 }
 
 function Income({ app }) {
