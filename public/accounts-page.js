@@ -1,6 +1,6 @@
 // The Accounts page: every e-wallet, bank and cash balance, what adds up to net savings, and its forms.
 import { html, useState } from './react.js';
-import { Badge, Facts, Form, Icon, Meter, Section } from './ui.js';
+import { Badge, Facts, Form, Icon, Meter, Pockets, Section, ShareBar, Top } from './ui.js';
 import { dueIn, fullDate, money, parseMoney, shortDate } from './format.js';
 import { daysBetween } from './dates.js';
 import { duplicateName, notFuture } from './checks.js';
@@ -84,19 +84,19 @@ export function Accounts({ app }) {
       <ul class="cards">${list.map((a) => html`<${Account} key=${a.id} app=${app} a=${a} />`)}
         ${loose !== 0 && html`<li><span class="card-face none"><span class="card-top"><strong>Not in an account</strong><${Icon} name="coin" size="22" /></span><span class="card-amount"><b class="num">${money(loose)}</b></span><span class="card-end"><span>${looseText}</span></span></span></li>`}</ul><//>`;
   };
-  return html`<div class="split accounts-page"><div>
+  const others = view.not_counted;
+  return html`<${Top} label="Net savings" figure=${money(view.net)} line=${`${view.accounts.filter((a) => a.counted).length} of ${view.accounts.length} accounts counted`}>
+      <div class="goes-head"><h3>From ${money(view.all_money)} in all</h3></div>
+      <${ShareBar} parts=${[['gold', view.net], ['savings', others], ['cards', view.owed], ['brand', view.reserved]]} />
+      <${Pockets} parts=${[['Yours to keep', 'gold', money(view.net)], ...(others ? [['Not counted', 'savings', money(others)]] : []),
+        ...(view.owed > 0 ? [['Credit cards', 'cards', money(view.owed)]] : []), [`Bills by ${shortDate(view.until)}`, 'brand', money(view.reserved), null, () => app.go('budget', 'bills')]]} /><//>
+    <div class="accounts-page">
       ${group('everyday', 'Everyday', view.loose, view.loose < 0 ? 'Spending recorded without an account' : 'Part of your balance with no account yet')}
       ${group('savings', 'Savings', view.loose_goals, 'Goal money. Edit the goal to choose where it is kept.')}
       ${group('credit', 'Credit Cards', 0)}
       ${state.transfers.length > 0 && html`<${Section} title="Recent Transfers"><ul class="rows">${state.transfers.slice(0, 4).map((t) => html`<li key=${t.id}><button type="button" class="row" onClick=${() => app.open('transfer-done', { transfer: t })}>
         <span class="grow"><strong>${accountName(state, t.from_id) ?? 'Deleted account'} to ${accountName(state, t.to_id) ?? 'deleted account'}</strong><small>${shortDate(t.date)}</small></span><span class="num">${money(t.amount)}</span></button></li>`)}</ul><//>`}
-    </div>
-    <aside><section class="net" aria-labelledby="net"><h2 id="net">Net Savings</h2>
-      <p class="figure num" aria-live="polite">${money(view.net)}</p>
-      <p class="lead">${view.accounts.filter((a) => a.counted).length} of ${view.accounts.length} accounts counted</p>
-      <${Facts} facts=${[['All your money', money(view.all_money)], ['Not counted', money(-view.not_counted)],
-        ...(view.accounts.some(isCredit) ? [['Owed on credit cards', money(-view.owed)]] : []), [`Bills due by ${shortDate(view.until)}`, money(-view.reserved)]]} />
-      <p class="hint">Turn off money you are holding for someone else. It stays on your list${view.accounts.some(isCredit) ? '. A card you turn off is one that someone else pays.' : ', and what you can spend does not change.'}</p></section></aside></div>`;
+      <p class="hint">Turn off money you are holding for someone else. It stays on your list${view.accounts.some(isCredit) ? '. A card you turn off is one that someone else pays.' : ', and what you can spend does not change.'}</p></div>`;
 }
 
 /** Everything about one account: its card, what happened on it, and what can be done with it. */
@@ -135,9 +135,9 @@ export function NetSavings({ app }) {
   const { net_savings_part: savings, net_everyday_part: everyday } = view;
   return html`<${Section} title="Net Savings" class="net" action=${html`<button type="button" class="link" onClick=${() => app.go('accounts')}>Accounts</button>`}>
     <p class="figure num">${money(view.net)}</p><p class="lead">After bills due by ${shortDate(view.until)}</p>
-    ${savings > 0 && everyday > 0 && html`<div class="stack-bar" aria-hidden="true"><i class="gold" style=${{ flexGrow: savings }} /><i class="brand" style=${{ flexGrow: everyday }} /></div>`}
-    <ul class="key"><li><i class="gold" /><span class="grow">Savings</span><span class="num">${money(savings)}</span></li>
-      <li><i class="brand" /><span class="grow">Everyday money</span><span class="num">${money(everyday)}</span></li></ul>
+    ${savings > 0 && everyday > 0 && html`<div class="stack-bar" aria-hidden="true"><i class="savings" style=${{ flexGrow: savings }} /><i class="gold" style=${{ flexGrow: everyday }} /></div>`}
+    <ul class="key"><li><i class="savings" /><span class="grow">Savings</span><span class="num">${money(savings)}</span></li>
+      <li><i class="gold" /><span class="grow">Everyday money</span><span class="num">${money(everyday)}</span></li></ul>
     ${view.owed > 0 && html`<p class="hint">${money(view.owed)} owed on credit cards is already taken off.</p>`}<//>`;
 }
 

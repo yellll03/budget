@@ -3,12 +3,12 @@ import { html, useCallback, useEffect, useMemo, useRef, useState } from './react
 import { Guard, Icon, api, openSheet } from './ui.js';
 import { Mark, TossedWordmark, Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome, resetCode } from './account.js';
-import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
+import { Assistant, Budget, Goals, Home, Profile, isNew } from './pages.js';
 import { Accounts, canTransfer } from './accounts-page.js';
 import { Calendar } from './calendar.js';
 import { JarPage } from './jar.js';
 import { OpenSheet } from './sheets.js';
-import { overview } from './money.js';
+import { budgetMood, overview } from './money.js';
 import { lookAhead } from './calendar-data.js';
 import { keepOn } from './reminders.js';
 import { markSeen, noticesFor, seenBy } from './notices.js';
@@ -113,7 +113,7 @@ function App() {
   }, [page]);
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), toast.undo ? 8000 : 4000);
+    const timer = setTimeout(() => setToast(null), toast.undo ? 10000 : 4000);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -142,14 +142,24 @@ function App() {
     setState(null); setSheet(null); setAccountSheet(null); setMenu(false); setToast(null); setChat([]); setShown('cycle');
   }
   const say = (text, undo) => setToast({ text, undo, id: Date.now() });
-  const act = async (message, method, path, body) => {
+  /**
+   * Saves a change. `message` can be written from the new numbers. `keep` leaves the form open for the next entry.
+   * `then` can name a sheet to go on to; the message and its Undo wait until that sheet is closed.
+   */
+  const act = async (message, method, path, body, { keep, then } = {}) => {
     try {
       const result = await api(method, path, body);
       useCurrency(result.state.settings.currency);
       setState(result.state);
-      setSheet(null);
+      const after = overview(result.state);
+      const text = typeof message === 'function' ? message(after) : message;
+      const tell = () => say(text, result.undo);
       if (path === 'erase') setChat([]); // its answers were about the old records
-      say(message, result.undo);
+      if (keep) return text;
+      const onward = then?.(after);
+      setSheet(onward ? [onward[0], { ...onward[1], after: tell }] : null);
+      if (!onward) tell();
+      return text;
     } catch (error) {
       if (error.status === 401) leave(true);
       if (error.status === 404) api('GET', 'state').then((fresh) => setState(fresh.state)).catch(() => {}); // it was deleted on another device
@@ -197,7 +207,7 @@ function App() {
     covered, toggleAmounts, state, view, session, page, tab, day, setDay, sheet, chat, setChat, shown, setShown,
     act, say, go, signOut, reload: load, refreshSession: load,
     guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
-    open: (name, props) => setSheet([name, props]), close: () => setSheet(null), account: setAccountSheet,
+    open: (name, props) => setSheet([name, props]), close: () => { setSheet(null); sheet?.[1]?.after?.(); }, account: setAccountSheet,
   };
   if (!state.settings.onboarded) return html`<${Welcome} app=${app} /><${OpenSheet} app=${app} />`;
 
@@ -229,6 +239,7 @@ function App() {
     accounts: view.accounts.length > 0 && html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
       ${canTransfer(view) && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
       <button type="button" class="primary with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
+    goals: html`<button type="button" class="primary with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button>`,
     assistant: chat.length > 0 && html`<button type="button" onClick=${newChat}>New Chat</button>`,
   }[page];
 
@@ -248,7 +259,7 @@ function App() {
       <button type="button" class="collapse" aria-expanded=${!slim} onClick=${collapse}><${Icon} name="menu" /><span>${slim ? 'Expand menu' : 'Collapse menu'}</span></button>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
     </header>
-    <main id="main">
+    <main id="main" class=${page === 'home' && !isNew(app) ? `sky ${budgetMood(view)}` : ''}>
       <div class=${`page-head ${page}`}>
         <div class="head-inner">
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>

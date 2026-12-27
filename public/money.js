@@ -256,6 +256,49 @@ export function overview(state) {
   };
 }
 
+/**
+ * The balance day by day, from the start of the cycle to the last day it has to cover.
+ *   past   what the records add up to at the end of each day, starting with the first record in the cycle
+ *   ahead  the plan from today: bills on the day they are due, savings, cards and everyday money spread evenly
+ *   out    the first day the plan needs more than there is
+ */
+export function balanceDays(state, view) {
+  const { today } = state;
+  const cycleStart = view.cycle.start && view.cycle.start < today ? view.cycle.start : today;
+  const onCredit = creditIds(state);
+  const changes = [
+    ...state.transactions.map((t) => [t.date, t.type === 'income' ? t.amount : onCredit.has(t.account_id) ? 0 : -t.amount]),
+    ...state.moves.map((m) => [m.date, -m.amount]),
+    ...(state.transfers ?? []).map((t) => [t.date, t.cash_change]),
+  ].filter(([date]) => date >= cycleStart && date <= today);
+  const first = changes.reduce((least, [date]) => (date < least ? date : least), today);
+  const start = first < today ? cycleStart : today; // nothing recorded earlier, so there is no past to draw
+  const past = [];
+  for (let date = first; date <= today; date = addDays(date, 1)) past.push({ date, amount: view.cash - sum(changes.filter(([at]) => at > date), ([, amount]) => amount) });
+  const left = daysBetween(today, view.until) + 1;
+  const spread = view.to_save + Math.max(0, view.owed) + Math.max(0, view.safe);
+  const ahead = Array.from({ length: left + 1 }, (_, i) => {
+    const date = addDays(today, i);
+    return { date, amount: view.cash - Math.round((spread * i) / left) - (i ? sum(view.due.filter((d) => d.due <= date), (d) => d.left) : 0) };
+  });
+  return { start, end: addDays(view.until, 1), past, ahead, out: ahead.find((day) => day.amount < 0)?.date ?? null };
+}
+
+/** How the budget is doing: short, tight (a bill is overdue, or under a fifth of the balance is free) or on track. */
+export function budgetMood(view) {
+  if (view.safe < 0) return 'short';
+  return view.due.some((d) => d.days < 0) || view.safe * 5 < view.cash ? 'tight' : 'track';
+}
+
+/** Everyday spending against its budget, and whether it is going faster than the days are. Null without a budget. */
+export function spendingPace(view, today) {
+  if (!(view.everyday_plan > 0)) return null;
+  const start = view.cycle.start && view.cycle.start < today ? view.cycle.start : today;
+  const gone = (daysBetween(start, today) + 1) / (daysBetween(start, view.until) + 1);
+  const used = view.everyday_spent / view.everyday_plan;
+  return { left: view.everyday_plan - view.everyday_spent, used, gone, mood: used > 1 ? 'short' : used > gone + 0.1 ? 'tight' : 'track' };
+}
+
 /** What a purchase does, before anyone commits to it. Fees are only what the person typed. */
 export function purchase(state, { price, fees = 0, payments = 1 }) {
   const view = overview(state);

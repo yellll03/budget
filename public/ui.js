@@ -80,6 +80,23 @@ export const Section = ({ title, action, children, class: name = '' }) => html`
     ${children}
   </section>`;
 
+/** The top of a page: one figure that answers why the page was opened, and a glass card with what is behind it. */
+export const Top = ({ label, figure, tag, line, children }) => html`<section class="top" aria-label=${label}>
+  <div class="top-text"><h2>${label}</h2><p class="hero-figure num" aria-live="polite">${figure}</p>
+    ${(tag || line) && html`<p class="hero-line">${tag && html`<${Tag} ...${tag} />`}${line && html`<span>${line}</span>`}</p>`}</div>
+  ${children && html`<div class="goes">${children}</div>`}</section>`;
+
+export const Tag = ({ tone, text }) => html`<span class=${`mood ${tone}`}><${Icon} name=${tone === 'track' ? 'check' : 'alert'} size="16" />${text}</span>`;
+
+/** Amounts side by side in a glass card. parts: [name, colour or null, amount, note, onClick] */
+export const Pockets = ({ parts }) => html`<div class="pockets">${parts.map(([name, tone, amount, note, open]) => {
+  const inside = html`<small>${tone && html`<i class=${tone} aria-hidden="true" />`}${name}</small><strong class="num">${amount}</strong>${note && html`<small class="note">${note}</small>`}`;
+  return open ? html`<button type="button" key=${name} onClick=${open}>${inside}</button>` : html`<div key=${name}>${inside}</div>`;
+})}</div>`;
+
+/** One bar shared out by colour. The amounts beside it say the same in words. */
+export const ShareBar = ({ parts }) => html`<div class="stack-bar" aria-hidden="true">${parts.filter(([, amount]) => amount > 0).map(([tone, amount]) => html`<i key=${tone} class=${tone} style=${{ flexGrow: amount }} />`)}</div>`;
+
 export const Empty = ({ title, children, action }) => html`
   <div class="empty"><strong>${title}</strong>${children && html`<p>${children}</p>`}${action}</div>`;
 
@@ -94,7 +111,7 @@ export const Tabs = ({ label, tabs, value, onChange }) => html`
 // ---------- Sheets: a side drawer on wide screens, a bottom sheet on phones ----------
 
 /** The open sheet's close function. The Back button uses it, so Back never leaves a form over another page. */
-export const openSheet = { close: null };
+export const openSheet = { close: null, clean: () => {} };
 
 export function Sheet({ title, onClose, children, small }) {
   const ref = useRef();
@@ -104,7 +121,7 @@ export function Sheet({ title, onClose, children, small }) {
   const close = () => (dirty.current ? setLeaving(true) : onClose());
   /** Escape answers an open question with the safe choice before it closes anything. */
   const escape = () => { const keep = ref.current.querySelector('[data-keep]'); if (keep) keep.click(); else close(); };
-  useEffect(() => { openSheet.close = close; return () => { openSheet.close = null; }; });
+  useEffect(() => { openSheet.close = close; openSheet.clean = () => { dirty.current = false; }; return () => { openSheet.close = null; }; });
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
@@ -132,7 +149,7 @@ export function Sheet({ title, onClose, children, small }) {
 // A field is { name, label, kind, hint, required, missing, check, warn, show, options, rules, max, latest, noSpaces }.
 // kind: text (default), money, number, date, select, choice, checkbox, email, password.
 // check(value, values) says what is wrong, or '' when valid. warn(value, values) points something out
-// without stopping the save. ask(value) asks the server the same way, once typing pauses, and gives what is wrong or ''. show(values) hides fields that don't apply.
+// without stopping the save. note(values) is a hint worked out from what is typed. ask(value) asks the server the same way, once typing pauses, and gives what is wrong or ''. show(values) hides fields that don't apply.
 
 /** What is wrong with one field right now, or ''. */
 export function problemWith(field, values) {
@@ -230,7 +247,7 @@ export function useLiveCheck() {
  */
 export const holdStill = (event) => { if (event.target.closest('button, .pick label, .choice label, .swatches label')) event.preventDefault(); };
 
-export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, children, secondary, danger }) {
+export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, children, secondary, danger, again }) {
   const [begin] = useState(() => Object.fromEntries(fields.map((field) => {
     const start = initial[field.name] ?? field.value;
     return [field.name, field.kind === 'money' ? moneyInput(start) : start ?? (field.kind === 'checkbox' ? false : '')];
@@ -273,7 +290,8 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
       if (field.kind === 'number' || field.numeric) return [field.name, value === '' ? null : Number(value)];
       return [field.name, value];
     }));
-    attempt(() => onSubmit(ready));
+    const more = event.nativeEvent.submitter?.value === 'again';
+    attempt(() => onSubmit(ready, more));
   };
   const asked = useRef({}); // the latest value sent to the server for each field that asks
   const ask = (field, value) => {
@@ -294,14 +312,14 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
   };
 
   return html`<form ref=${form} method="post" noValidate onSubmit=${send} onMouseDown=${holdStill}>
-    ${shown.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]} values=${values} error=${errorFor(field)} warning=${warningFor(field)}
+    ${shown.map((field) => html`<${Field} key=${field.name} field=${field.note ? { ...field, hint: field.note(values) || field.hint } : field} value=${values[field.name]} values=${values} error=${errorFor(field)} warning=${warningFor(field)}
       onChange=${change(field)} onLeave=${() => { if (String(values[field.name] ?? '').trim()) live.touch(field.name); }} />`)}
     ${typeof children === 'function' ? children(values) : children}
     ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}
     ${asking ? html`<div class="confirm" role="alert"><p>${remove.question}</p>
         <div class="buttons"><button type="button" class="danger with-icon" disabled=${working} onClick=${() => attempt(remove.run)}><${Icon} name="trash" size="18" />Delete ${remove.what}</button>
         <button type="button" autoFocus data-keep onClick=${keep}>Keep ${remove.what}</button></div></div>`
-      : html`<div class="buttons"><button class=${danger ? 'danger' : 'primary'} disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${secondary}
+      : html`<div class="buttons"><button class=${danger ? 'danger' : 'primary'} disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${again && html`<button class="again" value="again" disabled=${working}>${again}</button>`}${secondary}
         ${remove && html`<button type="button" ref=${removing} class="link end danger-text with-icon" onClick=${() => setAsking(true)}><${Icon} name="trash" size="18" />Delete</button>`}</div>`}
   </form>`;
 }

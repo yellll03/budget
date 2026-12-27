@@ -403,6 +403,13 @@ export function createBudget(db, today) {
       id, direction === 'in' ? amount : -amount, today(), account, goal.account_id);
   }
 
+  /** This cycle's savings for several goals in one step, so one Undo takes all of it back. */
+  function setAside(input) {
+    const moves = Array.isArray(input.moves) ? input.moves : [];
+    if (!moves.length || moves.length > 100) throw wrong('moves', 'Enter an amount for at least one goal.');
+    for (const move of moves) moveGoalMoney(Number(move?.goal_id), { direction: 'in', amount: move?.amount, account_id: input.account_id });
+  }
+
   // ---------- The savings jar ----------
 
   const findJar = () => one('SELECT * FROM goals WHERE jar_amount IS NOT NULL');
@@ -766,7 +773,7 @@ export function createBudget(db, today) {
 
   const changes = {
     saveSettings, saveCategory, deleteCategory, savePlans, saveIncome, deleteIncome, receiveIncome,
-    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveJar, dropInJar, takeBack, saveBill, deleteBill, payBill,
+    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, setAside, saveJar, dropInJar, takeBack, saveBill, deleteBill, payBill,
     saveAccount, deleteAccount, checkBalance, transfer, deleteTransfer, saveNote, deleteNote, setUp, erase, loadSample,
   };
   return { getState: () => ({ state: getState() }), once, undo, ...Object.fromEntries(Object.entries(changes).map(([name, fn]) => [name, change(fn)])) };

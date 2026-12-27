@@ -46,6 +46,7 @@ function buildRoutes() {
     ['POST', '/api/jar/take-back', ({ budget, body }) => budget.takeBack(body)],
     ['PUT', '/api/goals/:id', ({ budget, id, body }) => budget.saveGoal(id, body)],
     ['DELETE', '/api/goals/:id', ({ budget, id }) => budget.deleteGoal(id)],
+    ['POST', '/api/set-aside', ({ budget, body }) => budget.setAside(body)],
     ['POST', '/api/goals/:id/moves', ({ budget, id, body }) => budget.moveGoalMoney(id, body)],
     ['POST', '/api/accounts', ({ budget, body }) => budget.saveAccount(null, body)],
     ['PUT', '/api/accounts/:id', ({ budget, id, body }) => budget.saveAccount(id, body)],

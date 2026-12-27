@@ -12,12 +12,12 @@ export const inDays = (days) => (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' 
 export function chipsFor(day) {
   if (!day) return [];
   return [
-    ...day.income.map((x) => ['income', x.source.name]),
-    ...day.bills.map((x) => ['bill', x.bill.name]),
+    ...day.income.map((x) => ['income', x.source.name, x.source.amount]),
+    ...day.bills.map((x) => ['bill', x.bill.name, x.left]),
     ...day.goals.map((x) => ['goal', x.name]),
     ...day.notes.map((x) => [`note ${x.color} ${x.done ? 'done' : ''}`, x.title]),
-    ...day.received.map((x) => ['income done', x.note || 'Income']),
-    ...day.paid.map((x) => ['bill done', x.note || 'Bill']),
+    ...day.received.map((x) => ['income done', x.note || 'Income', x.amount]),
+    ...day.paid.map((x) => ['bill done', x.note || 'Bill', x.amount]),
   ];
 }
 
@@ -65,6 +65,11 @@ export function Calendar({ app }) {
   const loose = state.notes.filter((n) => !n.date);
   const title = new Intl.DateTimeFormat('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
 
+  const add = (list, amount) => list.reduce((n, x) => n + amount(x), 0);
+  const inMonth = [...days].filter(([date]) => date.startsWith(month)).map(([, day]) => day);
+  const comingIn = add(inMonth, (d) => add(d.income, (x) => x.source.amount) + add(d.received, (t) => t.amount));
+  const bills = add(inMonth, (d) => add(d.bills, (x) => x.left) + add(d.paid, (t) => t.amount));
+
   const choose = (date, focus) => {
     app.setDay(date);
     if (date.slice(0, 7) !== month) setMonth(date.slice(0, 7));
@@ -95,6 +100,7 @@ export function Calendar({ app }) {
         <div class="buttons"><button type="button" class="small" onClick=${() => choose(state.today)}>Today</button>
           <button type="button" class="icon-button" aria-label="Previous month" onClick=${() => turn(-1)}><${Icon} name="back" size="20" /></button>
           <button type="button" class="icon-button" aria-label="Next month" onClick=${() => turn(1)}><${Icon} name="next" size="20" /></button></div></div>
+      ${(comingIn > 0 || bills > 0) && html`<p class="month-sum"><span><i class="chip income" />Money in <strong class="num">${money(comingIn)}</strong></span><span><i class="chip bill" />Bills <strong class="num">${money(bills)}</strong></span></p>`}
       <div class="weekdays" aria-hidden="true">${dates.slice(0, 7).map((d) => html`<span key=${d}>${NAMES[new Date(`${d}T00:00:00Z`).getUTCDay()]}</span>`)}</div>
       <div class="grid" key=${month} ref=${grid} onKeyDown=${keys}>${dates.map((date) => {
         const chips = chipsFor(days.get(date));
@@ -103,7 +109,7 @@ export function Calendar({ app }) {
           aria-pressed=${date === selected} onClick=${() => choose(date)}
           onDragOver=${(event) => { event.preventDefault(); if (over !== date) setOver(date); }} onDragLeave=${() => setOver(null)} onDrop=${drop(date)}>
           <span class="date"><span class="sr">${fullDate(date)}${date === state.today ? ', today' : ''}</span><span aria-hidden="true">${dayOf(date)}</span></span>
-          <span class="chips">${chips.slice(0, 3).map(([tone, label], i) => html`<span class=${`chip ${tone}`} key=${i}>${label}</span>`)}
+          <span class="chips">${chips.slice(0, 3).map(([tone, label, amount], i) => html`<span class=${`chip ${tone}`} key=${i}><span>${label}</span>${amount > 0 && html`<b class="num">${money(amount)}</b>`}</span>`)}
             ${chips.length > 3 && html`<span class="more">${chips.length - 3} more</span>`}</span></button>`;
       })}</div>
       <ul class="legend"><li><i class="chip income" />Income</li><li><i class="chip bill" />Bill</li><li><i class="chip goal" />Goal</li><li><i class="chip note gold" />Note</li></ul>

@@ -1,6 +1,6 @@
 // Every form that opens over a page: adding, editing and paying.
-import { html, useState } from './react.js';
-import { Badge, Facts, Form, Guard, Icon, Sheet, Statement } from './ui.js';
+import { html, useEffect, useState } from './react.js';
+import { Badge, Facts, Form, Guard, Icon, ShareBar, Sheet, Statement, openSheet } from './ui.js';
 import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
@@ -8,9 +8,9 @@ import { noticesFor } from './notices.js';
 import { reminderStatus } from './reminders.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
-import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
+import { amountDue, goalProgress, overview, paidTowards, purchase } from './money.js';
 import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
-import { afterDeleting, balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, transactionWarning } from './checks.js';
+import { afterDeleting, balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, sourceProblem, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
 
@@ -22,19 +22,57 @@ function incomeUsed(view, entry) {
   return gap > 0 ? ` ${money(gap)} of it was already used, so ${place ? place.name : 'your balance'} will show less than zero.` : '';
 }
 
-function Transaction({ app, draft = {} }) {
+/** What is left once something is saved, for the message that confirms it. */
+const leftToSpend = (view) => (view.safe >= 0 ? `You can spend ${money(view.safe)}` : `You are short by ${money(-view.safe)}`);
+
+/** Money just came in and this cycle's savings are not set aside yet: that is the next thing to do. */
+const splitNext = (income) => (view) => (view.cash > 0 && view.goals.some((g) => g.still_to_save > 0) ? ['set-aside', { income }] : null);
+
+/** The expenses recorded most often lately, at the amount paid last time, to add again with one tap. */
+function usualExpenses(state) {
+  const since = addDays(state.today, -60);
+  const found = new Map();
+  for (const t of state.transactions) {
+    if (t.type !== 'expense' || t.bill_due || t.date < since || (!t.note && !t.category_id)) continue;
+    const key = `${t.category_id}|${t.note.trim().toLowerCase()}`;
+    const { times = 0, entry = t } = found.get(key) ?? {};
+    found.set(key, { times: times + 1, entry });
+  }
+  return [...found.values()].sort((a, b) => b.times - a.times).slice(0, 3).map(({ entry }) => entry);
+}
+
+/** What an expense would leave, said under the amount while it is typed. */
+function leaves(state, values) {
+  const amount = parseMoney(values.amount ?? '');
+  if (values.type === 'income' || !(amount > 0) || balanceUnknown(state)) return '';
+  const category = values.category_id === '' || values.category_id == null ? null : Number(values.category_id);
+  const view = overview({ ...state, transactions: [{ id: 0, type: 'expense', amount, date: values.date || state.today, category_id: category, account_id: values.account_id ? Number(values.account_id) : null, note: '' }, ...state.transactions] });
+  const budget = view.categories.find((c) => c.id === category && c.cycle_plan > 0);
+  return html`${view.safe >= 0 ? 'You can still spend ' : 'You would be short by '}<strong class="num">${money(Math.abs(view.safe))}</strong>${budget && html`. ${budget.name}: <strong class="num">${money(Math.abs(budget.left))}</strong> ${budget.left < 0 ? 'over' : 'left'}`}.`;
+}
+
+function Transaction({ app, draft: given = {} }) {
   const { state } = app;
+  const [{ draft, round }, setStart] = useState({ draft: given, round: 0 });
+  const [added, setAdded] = useState('');
+  const start = (next) => setStart({ draft: next, round: round + 1 });
+  useEffect(() => { if (round) document.querySelector('dialog[open] [data-first]')?.focus(); }, [round]);
   const editing = Boolean(draft.id);
   // The categories used most come first.
   const uses = new Map();
   for (const t of state.transactions) uses.set(t.category_id, (uses.get(t.category_id) ?? 0) + 1);
   const categories = [...state.categories].sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
   const before = editing ? state.transactions.find((t) => t.id === draft.id) : undefined;
-  return html`<${Form}
+  const usual = editing || given.amount ? [] : usualExpenses(state);
+  return html`
+  ${added && html`<p class="added" role="status"><${Icon} name="check" size="18" />${added}</p>`}
+  ${usual.length > 0 && html`<div class="usual"><p>Add again</p><div>${usual.map((t) => html`<button type="button" class="small" key=${t.id} onClick=${() => { setAdded(''); start({ type: 'expense', amount: t.amount, category_id: t.category_id, note: t.note, ...(t.account_id ? { account_id: t.account_id } : {}) }); }}>
+    <span>${t.note || state.categories.find((c) => c.id === t.category_id)?.name || 'Expense'}</span><span class="num">${money(t.amount)}</span></button>`)}</div></div>`}
+  <${Form} key=${round} again=${!editing && !given.amount && 'Save and Add Another'}
     initial=${{ type: 'expense', date: state.today, account_id: usualAccount(state, 'expense'), ...draft, into_id: draft.type === 'income' && editing ? draft.account_id : usualAccount(state, 'income'), ...(draft.type === 'income' ? { account_id: usualAccount(state, 'expense') } : {}) }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
     fields=${[
       ...(draft.bill_due ? [] : [{ name: 'type', label: 'Type', kind: 'choice', options: [['expense', 'Expense'], ['income', 'Income']] }]),
-      { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: !editing, warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
+      { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: !editing, note: (v) => !editing && leaves(state, v), warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
       { name: 'category_id', label: 'Category', kind: 'chips', numeric: true, options: [...categories.map((c) => [c.id, c.name]), ['', 'Uncategorized']], show: (v) => v.type !== 'income' && !draft.bill_due },
       { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)),
         quick: [[state.today, 'Today'], [addDays(state.today, -1), 'Yesterday']] },
@@ -43,7 +81,12 @@ function Transaction({ app, draft = {} }) {
       ...accountField(app.view, 'everyday', 'Received In', { name: 'into_id', show: (v) => (v.type ?? draft.type) === 'income' }),
       { name: 'note', label: 'Description', max: 120 },
     ]}
-    onSubmit=${({ into_id: into, ...v }) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v, ...(into === undefined ? {} : { account_id: into }) })}
+    onSubmit=${async ({ into_id: into, ...v }, more) => {
+      const income = (v.type ?? draft.type) === 'income';
+      const text = await app.act(editing ? 'Changes saved' : (view) => `${income ? 'Income' : 'Expense'} added. ${leftToSpend(view)}`, editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`,
+        { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v, ...(into === undefined ? {} : { account_id: into }) }, { keep: more, then: income && !editing ? splitNext(v.amount) : undefined });
+      if (more) { openSheet.clean(); setAdded(text); start({ type: v.type, date: v.date }); }
+    }}
     remove=${editing && {
       what: draft.bill_due ? 'Payment' : 'Transaction', question: draft.bill_due && draft.bill_id ? `Delete this payment? The bill due ${fullDate(draft.bill_due)} will show as unpaid again.` : draft.bill_due ? 'Delete this payment?' : `Delete this transaction?${incomeUsed(app.view, before)}`,
       run: () => app.act('Transaction deleted', 'DELETE', `transactions/${draft.id}`),
@@ -93,7 +136,7 @@ function Pay({ app, bill }) {
         ...accountField(app.view, 'spending', 'Paid With'),
       ]}
       secondary=${html`<button type="button" class="link" onClick=${() => setPart(!part)}>${part ? 'Pay in full' : 'Make a partial payment'}</button>`}
-      onSubmit=${(v) => app.act(v.amount && v.amount < left ? 'Partial payment recorded' : `${bill.name} paid`, 'POST', `bills/${bill.id}/pay`, { amount: left, ...v })}>${(v) => { const warning = payingWarning(app.view, v.account_id, part ? parseMoney(v.amount) || 0 : left); return warning && !balanceUnknown(state) && html`<p class="warning" role="status"><${Icon} name="alert" size="16" /><span>${warning}</span></p>`; }}<//>
+      onSubmit=${(v) => app.act(v.amount && v.amount < left ? 'Partial payment recorded' : (view) => `${bill.name} paid. ${view.reserved > 0 ? `${money(view.reserved)} of bills to go` : 'All bills are paid'}`, 'POST', `bills/${bill.id}/pay`, { amount: left, ...v })}>${(v) => { const warning = payingWarning(app.view, v.account_id, part ? parseMoney(v.amount) || 0 : left); return warning && !balanceUnknown(state) && html`<p class="warning" role="status"><${Icon} name="alert" size="16" /><span>${warning}</span></p>`; }}<//>
     <p class="hint">This only records a payment you have made. No money is transferred.</p>`;
 }
 
@@ -130,7 +173,7 @@ const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initia
     { name: 'date', label: 'Date Received', kind: 'date', required: true, latest: app.state.today, check: notFuture(app.state.today) },
     ...accountField(app.view, 'everyday', 'Received In'),
   ]}
-  onSubmit=${(v) => app.act(`${source.name} added`, 'POST', `income/${source.id}/receive`, v)} />`;
+  onSubmit=${(v) => app.act((view) => `${source.name} added. ${leftToSpend(view)}`, 'POST', `income/${source.id}/receive`, v, { then: splitNext(v.amount) })} />`;
 
 function Goal({ app, goal = {} }) {
   const { state, view } = app;
@@ -182,9 +225,35 @@ const Move = ({ app, goal, direction }) => {
     fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: true, check: savingProblem(goal, app.view, direction),
       warn: (value) => (direction === 'in' ? savingWarning(goal, app.view, value) : '') },
       ...accountField(app.view, 'everyday', direction === 'in' ? 'Take From' : 'Return To')]}
-    onSubmit=${(v) => app.act(direction === 'in' ? 'Added to savings' : 'Moved back to cash', 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
+    onSubmit=${(v) => app.act(direction === 'in' ? (view) => `${money(v.amount)} set aside. ${view.to_save > 0 ? `${money(view.to_save)} left to save this cycle` : 'This cycle’s savings are done'}` : 'Moved back to cash', 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
   <p class="hint">${direction === 'in' ? 'This amount is set aside and is not counted as an expense.' : 'This amount returns to your current balance.'}</p>`;
 };
+
+/** Splits money between goals in one step. Opens by itself once income is recorded, because that is when saving is easiest. */
+function SetAside({ app, income }) {
+  const { view } = app;
+  const goals = view.goals.filter((g) => g.still_to_save > 0);
+  const wanted = goals.reduce((n, g) => n + g.still_to_save, 0);
+  const source = sourceFor(view, wanted);
+  const there = view.accounts.find((a) => a.id === source);
+  let room = Math.max(0, Math.min(view.cash, there ? there.balance : view.cash));
+  const start = Object.fromEntries(goals.map((g) => { const part = Math.min(room, g.still_to_save); room -= part; return [`g${g.id}`, part || undefined]; }));
+  const total = (v) => goals.reduce((n, g) => n + (parseMoney(v[`g${g.id}`] ?? '') || 0), 0);
+  const free = Math.max(0, view.safe);
+  if (!goals.length) return html`<p>This cycle’s savings are already set aside.</p>`;
+  return html`${income ? html`<div class="split-up"><p class="lead"><strong class="num">${money(income)}</strong> is in. Until ${shortDate(view.until)}, your balance goes to:</p>
+      <${ShareBar} parts=${[['brand', view.reserved], ['savings', view.to_save], ['gold', free]]} />
+      <ul class="shares plain-shares">${[['brand', 'Bills, kept for you', view.reserved], ['savings', 'Savings, to set aside now', view.to_save], ['gold', 'To spend', free]].map(([tone, name, amount]) => html`<li key=${tone}><i class=${tone} aria-hidden="true" /><span class="grow">${name}</span><strong class="num">${money(amount)}</strong></li>`)}</ul></div>`
+      : html`<p class="lead">Change any amount, or clear it to skip that goal this time.</p>`}
+    <${Form} submit="Set Aside" initial=${{ ...start, account_id: source ?? '' }} secondary=${html`<button type="button" class="link" onClick=${app.close}>Not Now</button>`}
+      fields=${[...goals.map((g) => ({ name: `g${g.id}`, label: g.name, kind: 'money', quiet: true, hint: `${money(g.still_to_save)} planned this cycle`,
+        check: (value, v) => (parseMoney(value) > g.left ? `This goal only needs ${money(g.left)} more.` : total(v) > view.cash ? `That is more than your balance of ${money(Math.max(0, view.cash))}.` : '') })),
+        ...accountField(view, 'everyday', 'Take From', { check: (id, v) => sourceProblem(view, id, total(v)) })]}
+      onSubmit=${(v) => { const moves = goals.map((g) => ({ goal_id: g.id, amount: v[`g${g.id}`] })).filter((m) => m.amount > 0);
+        if (!moves.length) throw new Error('Enter an amount for at least one goal, or choose Not Now.');
+        return app.act((after) => `${money(moves.reduce((n, m) => n + m.amount, 0))} set aside. ${leftToSpend(after)}`, 'POST', 'set-aside', { moves, account_id: v.account_id ?? null }); }}>
+      ${(v) => html`<div class="leaves"><p><span>Set aside in all</span><strong class="num">${money(total(v))}</strong></p></div>`}<//>`;
+}
 
 const Cycle = ({ app, renew }) => html`<${Form} initial=${renew ? { ...app.state.settings, cycle_start: app.state.today, cycle_end: addDays(app.state.today, daysBetween(app.state.settings.cycle_start, app.state.settings.cycle_end)) } : app.state.settings} submit="Save Changes"
   fields=${[
@@ -244,8 +313,13 @@ const Pick = ({ items }) => html`<ul class="rows">${items.map(([key, name, text,
 const ChooseBill = ({ app }) => html`<p class="lead">Which bill did you pay?</p>
   <${Pick} items=${app.state.bills.filter((b) => !b.paid).sort((a, b) => (a.due_date < b.due_date ? -1 : 1)).map((b) => [b.id, b.name,
     dueIn(daysBetween(app.state.today, b.due_date), b.due_date), money(amountDue(b) - paidTowards(app.state, b)), () => app.open('pay', { bill: b })])} />`;
-const ChooseGoal = ({ app }) => html`<p class="lead">Which goal is this for?</p>
-  <${Pick} items=${app.view.goals.filter((g) => g.left > 0).map((g) => [g.id, g.name, `${money(g.saved)} of ${money(g.target)}`, '', () => app.open('move', { goal: g, direction: 'in' })])} />`;
+const ChooseGoal = ({ app }) => {
+  const { view } = app;
+  const waiting = view.goals.filter((g) => g.still_to_save > 0);
+  return html`${waiting.length > 1 && html`<button type="button" class="primary save-all" onClick=${() => app.open('set-aside')}>Set Aside All, ${money(view.to_save)}</button>`}
+    <p class="lead">${waiting.length > 1 ? 'Or choose one goal' : 'Which goal is this for?'}</p>
+    <${Pick} items=${view.goals.filter((g) => g.left > 0).sort((a, b) => (b.still_to_save > 0) - (a.still_to_save > 0)).map((g) => [g.id, g.name, g.still_to_save > 0 ? `${money(g.still_to_save)} to set aside this cycle` : `${money(g.saved)} of ${money(g.target)}`, '', () => app.open('move', { goal: g, direction: 'in' })])} />`;
+};
 
 const Working = ({ app }) => {
   const { view } = app;
@@ -303,6 +377,7 @@ const SHEETS = {
   receive: [(p) => `${p.source.name} received`, Receive],
   goal: [(p) => (p.goal?.id ? `Edit ${p.goal.name}` : 'New Goal'), Goal],
   move: [(p) => (p.direction === 'in' ? `Add to ${p.goal.name}` : `Withdraw from ${p.goal.name}`), Move],
+  'set-aside': [(p) => (p.income ? 'Split Your Money' : 'Set Aside Savings'), SetAside],
   cycle: [() => 'Budget Cycle', Cycle], lifestyle: [() => 'Lifestyle Preferences', Lifestyle], cash: [() => 'Update Balance', Cash],
   confirm: [(p) => p.title, (props) => html`<${Confirm} ...${props} />`],
   plans: [() => 'Review Changes', Plans], erase: [(p, app) => (app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'), Erase],

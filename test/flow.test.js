@@ -37,6 +37,18 @@ describe('money for savings', () => {
     b.moveGoalMoney(trip, { direction: 'in', amount: 7000 });
     assert.equal(view().loose, 0);
   });
+  it('can be split between goals in one step, all or nothing, with one undo', () => {
+    const bpi = account('BPI', 'everyday', 500000); const maya = account('Maya', 'savings', 0);
+    const [trip, fund] = [goal('Trip', 1000000, maya), goal('Fund', 1000000, maya)];
+    const before = state();
+    assert.throws(() => b.setAside({ moves: [{ goal_id: trip, amount: 300000 }, { goal_id: fund, amount: 300000 }], account_id: bpi }), /more than/);
+    assert.deepEqual(state(), before);
+    assert.throws(() => b.setAside({ moves: [] }), /at least one goal/);
+    const { undo } = b.setAside({ moves: [{ goal_id: trip, amount: 100000 }, { goal_id: fund, amount: 200000 }], account_id: bpi });
+    assert.deepEqual(held(), { BPI: 200000, Maya: 300000 });
+    b.undo({ token: undo });
+    assert.deepEqual(held(), { BPI: 500000, Maya: 0 });
+  });
   it('still works for someone who has added no accounts', () => {
     b.saveSettings({ opening_cash: 5000 });
     const trip = goal('Trip', 100000);
