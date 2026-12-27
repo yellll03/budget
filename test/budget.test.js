@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openAccounts } from '../src/accounts.js';
-import { nextDue, startOfWeek, todayIn } from '../src/dates.js';
+import { nextDate, startOfWeek, todayIn } from '../src/dates.js';
+import { overview, purchase, splitPayments, obligations } from '../public/money.js';
 import { openDatabase } from '../src/db.js';
+import { openDatabase as openOldDatabase } from './baon-v3-db.js';
 
 // Every test runs on Wednesday 14 January 2026 with a fresh temporary
 // folder, signed in as "tester".
-// That week runs Monday 12 to Sunday 18 January.
 let today;
 let server;
 let accounts;
@@ -29,10 +30,12 @@ async function api(method, path, body, headers = {}) {
 }
 const PASSWORD = 'correct horse battery';
 const signUp = (username, extra) => api('POST', '/api/signup', { username, email: `${username}@example.com`, password: PASSWORD, ...extra });
-const week = async (date) => (await api('GET', `/api/week${date ? `?date=${date}` : ''}`)).data;
+const state = async () => (await api('GET', '/api/state')).data.state;
+const view = async () => overview(await state());
 const spend = (amount, extra = {}) =>
   api('POST', '/api/transactions', { type: 'expense', amount, date: '2026-01-14', category_id: 1, ...extra });
-const setAllowance = (amount) => api('PUT', '/api/settings', { weekly_allowance: amount, week_start: 1 });
+const earn = (amount) => api('POST', '/api/transactions', { type: 'income', amount, date: '2026-01-13' });
+const P = (pesos) => pesos * 100;
 
 async function start(options = {}) {
   accounts = openAccounts(folder, () => today);
@@ -57,125 +60,182 @@ afterEach(() => { stop(); rmSync(folder, { recursive: true, force: true }); });
 
 describe('dates', () => {
   it('finds the start of the week', () => {
-    assert.equal(startOfWeek('2026-01-18', 1), '2026-01-12'); // Sunday belongs to the Monday before
-    assert.equal(startOfWeek('2026-01-12', 1), '2026-01-12');
+    assert.equal(startOfWeek('2026-01-18', 1), '2026-01-12');
     assert.equal(startOfWeek('2026-01-14', 0), '2026-01-11');
   });
   it('uses the date in Manila, not the server\u2019s', () => {
     assert.equal(todayIn('Asia/Manila', new Date('2026-01-14T17:00:00Z')), '2026-01-15');
   });
-  it('keeps a bill due on the 31st at the end of short months', () => {
-    assert.equal(nextDue('2026-01-31', 'monthly', 31), '2026-02-28');
-    assert.equal(nextDue('2026-02-28', 'monthly', 31), '2026-03-31');
-    assert.equal(nextDue('2026-12-15', 'monthly', 15), '2027-01-15');
+  it('steps repeating dates correctly', () => {
+    assert.equal(nextDate('2026-01-31', 'monthly', 31), '2026-02-28');
+    assert.equal(nextDate('2026-02-28', 'monthly', 31), '2026-03-31');
+    assert.equal(nextDate('2026-12-15', 'monthly'), '2027-01-15');
+    assert.equal(nextDate('2026-01-15', 'semimonthly'), '2026-01-30');
+    assert.equal(nextDate('2026-01-30', 'semimonthly'), '2026-02-15');
   });
 });
 
-describe('weekly allowance', () => {
-  it('takes spending, savings and bills due this week off the allowance', async () => {
-    await setAllowance(100000);
-    await spend(25050);
-    const goal = await api('POST', '/api/goals', { name: 'Laptop', target: 2000000 });
-    await api('POST', `/api/goals/${goal.data.id}/moves`, { direction: 'in', amount: 10000 });
-    await api('POST', '/api/bills', { name: 'Load', amount: 9900, due_date: '2026-01-16', repeats: 'monthly' });
-    await api('POST', '/api/bills', { name: 'Rent', amount: 300000, due_date: '2026-01-31', repeats: 'monthly' });
-    const data = await week();
-    assert.equal(data.left, 100000 - 25050 - 10000 - 9900);
-    assert.equal(data.days_left, 5); // Wednesday to Sunday
-    assert.equal(data.per_day, Math.floor(data.left / 5));
+describe('the sample month', () => {
+  beforeEach(async () => { assert.equal((await api('POST', '/api/sample')).status, 200); });
+
+  it('matches the brief: 35,000 in, only rent paid, 28,000 in cash', async () => {
+    const v = await view();
+    assert.equal(v.received, P(35000));
+    assert.equal(v.spent, P(7000));
+    assert.equal(v.cash, P(28000));
+    assert.equal(v.reserved, P(12100)); // electricity, meal plan, load, Netflix
+    assert.equal(v.to_save, P(4000));
+    assert.equal(v.safe, P(11900));
+    assert.equal(v.everyday_plan, P(11900));
+    assert.equal(v.unplanned, 0);
+    assert.equal(v.bills_plan + v.everyday_plan + v.savings_plan, P(35000));
+    assert.equal(v.protected_savings, P(22500));
   });
-  it('adds extra income but does not count the allowance twice', async () => {
-    await setAllowance(100000);
-    await api('POST', '/api/allowance');
-    await api('POST', '/api/transactions', { type: 'income', amount: 5000, date: '2026-01-13' });
-    const data = await week();
-    assert.equal(data.left, 105000);
-    assert.equal(data.on_hand, 105000);
+  it('works on every day of the year', async () => {
+    for (let month = 1; month <= 12; month++) for (const day of ['01', '04', '05', '15', '28']) {
+      today = `2026-${String(month).padStart(2, '0')}-${day}`;
+      await api('POST', '/api/erase');
+      await api('POST', '/api/sample');
+      const v = await view();
+      assert.deepEqual([v.cash, v.safe, v.unplanned], [P(28000), P(11900), 0], today);
+    }
   });
-  it('can be received only once a week', async () => {
-    await setAllowance(100000);
-    assert.equal((await api('POST', '/api/allowance')).status, 201);
-    assert.equal((await api('POST', '/api/allowance')).status, 409);
-    today = '2026-01-19';
-    assert.equal((await api('POST', '/api/allowance')).status, 201);
+  it('does not count a bill twice: paying it leaves safe-to-spend alone', async () => {
+    const bill = (await state()).bills.find((b) => b.name === 'Electricity');
+    await api('POST', `/api/bills/${bill.id}/pay`, { amount: P(2000), date: today });
+    const v = await view();
+    assert.deepEqual([v.cash, v.reserved, v.safe], [P(26000), P(10100), P(11900)]);
   });
-  it('keeps the old amount for past weeks after the allowance changes', async () => {
-    await setAllowance(100000);
-    await api('POST', '/api/allowance');
-    today = '2026-01-21';
-    await setAllowance(150000);
-    assert.equal((await week('2026-01-14')).allowance, 100000);
-    assert.equal((await week()).allowance, 150000);
+  it('does not count savings twice: a planned contribution leaves safe-to-spend alone', async () => {
+    const [goal] = (await state()).goals;
+    await api('POST', `/api/goals/${goal.id}/moves`, { direction: 'in', amount: P(2500) });
+    const v = await view();
+    assert.deepEqual([v.cash, v.to_save, v.safe, v.protected_savings, v.spent], [P(25500), P(1500), P(11900), P(25000), P(7000)]);
   });
-  it('does not assume an allowance for past weeks', async () => {
-    await setAllowance(100000);
-    assert.equal((await week('2026-01-07')).left, 0);
+  it('takes everyday spending off safe-to-spend', async () => {
+    await spend(P(250), { category_id: null });
+    assert.equal((await view()).safe, P(11650));
   });
-  it('ignores spending from other weeks', async () => {
-    await setAllowance(100000);
-    await spend(500, { date: '2026-01-11' });
-    await spend(700, { date: '2026-01-18' });
-    assert.equal((await week()).spent, 700);
+  it('never replaces existing records', async () => {
+    assert.equal((await api('POST', '/api/sample')).status, 409);
+  });
+  it('moves everything on when the next salary arrives', async () => {
+    today = '2026-02-10';
+    const [salary] = (await state()).income;
+    await api('POST', `/api/income/${salary.id}/receive`, { amount: P(35000), date: today });
+    assert.equal((await state()).income[0].next_date, '2026-03-10');
+    assert.equal((await view()).until, '2026-03-09');
   });
 });
 
-describe('category limits', () => {
-  it('compares spending with the limit', async () => {
-    await api('PUT', '/api/categories/1', { name: 'Food', weekly_limit: 50000 });
-    await spend(60000);
-    const food = (await week()).categories.find((c) => c.id === 1);
-    assert.deepEqual([food.weekly_limit, food.spent], [50000, 60000]);
+describe('bills, subscriptions and installments', () => {
+  const add = (extra) => api('POST', '/api/bills', { name: 'Internet', amount: P(500), due_date: '2026-01-15', repeats: 'monthly', ...extra });
+  const pay = (amount, id = 1) => api('POST', `/api/bills/${id}/pay`, { amount, date: today });
+
+  it('keeps part payments on the same due date until it is fully paid', async () => {
+    await earn(P(1000));
+    await add();
+    await pay(P(200));
+    let s = await state();
+    assert.equal(s.bills[0].due_date, '2026-01-15');
+    assert.equal(overview(s).reserved, P(300));
+    assert.equal((await pay(P(400))).status, 400);
+    await pay(P(300));
+    s = await state();
+    assert.deepEqual([s.bills[0].due_date, s.bills[0].payments_made], ['2026-02-15', 1]);
+    assert.equal(overview(s).cash, P(500));
   });
-  it('keeps expenses when their category is deleted', async () => {
-    await spend(1000);
-    await api('DELETE', '/api/categories/1');
-    const data = await week();
-    assert.deepEqual([data.spent, data.uncategorised], [1000, 1000]);
+  it('becomes due again when its payment is deleted', async () => {
+    await add();
+    await pay(P(500));
+    await api('DELETE', `/api/transactions/${(await state()).transactions[0].id}`);
+    const { bills: [bill] } = await state();
+    assert.deepEqual([bill.due_date, bill.payments_made, bill.paid], ['2026-01-15', 0, 0]);
   });
-  it('refuses duplicate names, ignoring capitals', async () => {
-    assert.equal((await api('POST', '/api/categories', { name: 'FOOD' })).status, 400);
+  it('carries part payments to a new due date', async () => {
+    await add();
+    await pay(P(200));
+    await api('PUT', '/api/bills/1', { name: 'Internet', amount: P(500), due_date: '2026-01-20', repeats: 'monthly' });
+    assert.equal((await view()).reserved, P(300));
+  });
+  it('splits installments exactly and stops after the last one', async () => {
+    assert.deepEqual(splitPayments(P(7000), 3), [233334, 233333, 233333]);
+    await api('POST', '/api/bills', { kind: 'installment', name: 'Phone', price: P(7000), payments: 3, due_date: '2026-01-20' });
+    for (const amount of [233334, 233333, 233333]) assert.equal((await pay(amount)).status, 200);
+    const s = await state();
+    assert.equal(s.bills[0].paid, 1);
+    assert.equal(overview(s).spent, P(7000));
+    assert.equal((await pay(1)).status, 409);
+  });
+  it('counts every repeat before the next income', async () => {
+    await api('POST', '/api/income', { name: 'Pay', amount: P(100), repeats: 'monthly', next_date: '2026-02-01' });
+    await add({ repeats: 'weekly', due_date: '2026-01-15' });
+    assert.deepEqual(obligations(await state(), '2026-01-31').map((o) => o.due), ['2026-01-15', '2026-01-22', '2026-01-29']);
+    assert.equal((await view()).reserved, P(1500));
+  });
+  it('keeps overdue bills reserved', async () => {
+    await add({ due_date: '2026-01-02', repeats: 'never' });
+    assert.equal((await view()).reserved, P(500));
   });
 });
 
-describe('savings goals', () => {
-  it('works out how much to save each week', async () => {
-    const { data } = await api('POST', '/api/goals', { name: 'Trip', target: 40000, deadline: '2026-02-11' });
-    assert.equal(data.per_week, 10000); // four weeks away
+describe('money cycles', () => {
+  const cycle = async (settings) => {
+    const { status, data } = await api('PUT', '/api/settings', settings);
+    return status === 200 ? overview(data.state).cycle : status;
+  };
+  it('supports weekly, twice-monthly, monthly, irregular and custom', async () => {
+    const span = (c) => [c.start, c.end];
+    assert.deepEqual(span(await cycle({ cycle_type: 'weekly' })), ['2026-01-12', '2026-01-18']);
+    assert.deepEqual(span(await cycle({ cycle_type: 'semimonthly' })), ['2026-01-01', '2026-01-15']);
+    assert.deepEqual(span(await cycle({ cycle_type: 'monthly', cycle_day: 25 })), ['2025-12-25', '2026-01-24']);
+    assert.deepEqual(span(await cycle({ cycle_type: 'custom', cycle_start: '2026-01-10', cycle_end: '2026-02-20' })), ['2026-01-10', '2026-02-20']);
+    assert.deepEqual(span(await cycle({ cycle_type: 'irregular', cycle_start: '2026-01-14', cycle_end: '2026-03-01' })), ['2026-01-14', '2026-03-01']);
+    assert.equal(await cycle({ cycle_type: 'custom', cycle_start: '2026-02-10', cycle_end: '2026-01-01' }), 400);
+  });
+});
+
+describe('goals', () => {
+  it('estimates the finish and the amount needed to be on time', async () => {
+    await api('POST', '/api/goals', { name: 'Trip', target: P(6000), plan: P(1000), deadline: '2026-04-30' });
+    const [goal] = (await view()).goals;
+    assert.deepEqual([goal.finish.slice(0, 7), goal.late, goal.suggested], ['2026-06', true, P(1500)]);
+  });
+  it('protects money saved earlier without lowering cash', async () => {
+    await earn(P(1000));
+    await api('POST', '/api/goals', { name: 'Fund', target: P(6000), saved: P(2000) });
+    const v = await view();
+    assert.deepEqual([v.cash, v.protected_savings], [P(1000), P(2000)]);
   });
   it('does not allow taking out more than was saved', async () => {
-    await api('POST', '/api/goals', { name: 'Trip', target: 40000 });
-    await api('POST', '/api/goals/1/moves', { direction: 'in', amount: 5000 });
-    assert.equal((await api('POST', '/api/goals/1/moves', { direction: 'out', amount: 5001 })).status, 400);
-    assert.equal((await api('POST', '/api/goals/1/moves', { direction: 'out', amount: 5000 })).data.saved, 0);
+    await api('POST', '/api/goals', { name: 'Trip', target: P(400) });
+    assert.equal((await api('POST', '/api/goals/1/moves', { direction: 'out', amount: 1 })).status, 400);
   });
 });
 
-describe('bills', () => {
-  const bill = { name: 'Internet', amount: 50000, due_date: '2026-01-15', repeats: 'monthly', category_id: 4 };
+describe('purchases', () => {
+  it('uses only the fees that were typed', async () => {
+    await api('POST', '/api/sample');
+    const plain = purchase(await state(), { price: P(7000), payments: 3 });
+    assert.deepEqual([plain.total, plain.first, plain.monthly_before, plain.monthly_after], [P(7000), 233334, P(11900), P(11900) - 233334]);
+    assert.equal(purchase(await state(), { price: P(7000), fees: P(300), payments: 3 }).total, P(7300));
+    assert.equal(purchase(await state(), { price: P(7000) }).safe_after, P(4900));
+  });
+});
 
-  it('records an expense and moves to the next month when paid', async () => {
-    await api('POST', '/api/bills', bill);
-    const paid = await api('POST', '/api/bills/1/pay', { amount: 50000, date: '2026-01-14' });
-    assert.equal(paid.data.due_date, '2026-02-15');
-    const data = await week();
-    assert.deepEqual([data.spent, data.bills_due], [50000, 0]);
+describe('undo', () => {
+  it('puts back a deleted bill with its payments', async () => {
+    await api('POST', '/api/sample');
+    const before = await state();
+    const { data } = await api('DELETE', `/api/bills/${before.bills[0].id}`);
+    assert.equal((await api('POST', '/api/undo', { token: data.undo })).status, 200);
+    assert.deepEqual(await state(), before);
   });
-  it('becomes due again when the payment is deleted', async () => {
-    await api('POST', '/api/bills', bill);
-    await api('POST', '/api/bills/1/pay', { amount: 50000, date: '2026-01-14' });
-    const [payment] = (await api('GET', '/api/transactions')).data;
-    await api('DELETE', `/api/transactions/${payment.id}`);
-    assert.equal((await api('GET', '/api/bills')).data[0].due_date, '2026-01-15');
-  });
-  it('cannot be paid twice if it does not repeat', async () => {
-    await api('POST', '/api/bills', { ...bill, repeats: 'never' });
-    const payment = { amount: 50000, date: '2026-01-14' };
-    assert.equal((await api('POST', '/api/bills/1/pay', payment)).status, 200);
-    assert.equal((await api('POST', '/api/bills/1/pay', payment)).status, 409);
-  });
-  it('counts overdue bills against this week', async () => {
-    await api('POST', '/api/bills', { ...bill, due_date: '2026-01-02' });
-    assert.equal((await week()).bills_due, 50000);
+  it('refuses once something else has changed', async () => {
+    const { data } = await spend(100);
+    await spend(200);
+    assert.equal((await api('POST', '/api/undo', { token: data.undo })).status, 409);
+    assert.equal((await state()).transactions.length, 2);
   });
 });
 
@@ -183,12 +243,13 @@ describe('bad input', () => {
   for (const [name, change] of [
     ['zero', { amount: 0 }], ['negative', { amount: -100 }], ['part of a centavo', { amount: 10.5 }],
     ['text amount', { amount: '100' }], ['impossible date', { date: '2026-02-30' }],
-    ['unknown type', { type: 'gift' }], ['long note', { note: 'x'.repeat(201) }],
+    ['unknown type', { type: 'gift' }], ['long note', { note: 'x'.repeat(121) }],
   ]) {
-    it(`rejects ${name}`, async () => {
+    it(`rejects ${name} and saves nothing`, async () => {
       const response = await spend(100, change);
       assert.equal(response.status, 400);
-      assert.ok(response.data.error);
+      assert.ok(response.data.fields);
+      assert.equal((await state()).transactions.length, 0);
     });
   }
   it('returns 404 for things that do not exist', async () => {
@@ -197,12 +258,12 @@ describe('bad input', () => {
     assert.equal((await api('GET', '/api/nothing')).status, 404);
   });
   it('rejects requests that are not JSON', async () => {
-    assert.equal((await api('POST', '/api/allowance', {}, { 'Content-Type': 'text/plain' })).status, 415);
+    assert.equal((await api('POST', '/api/erase', {}, { 'Content-Type': 'text/plain' })).status, 415);
   });
   it('treats SQL in a note as ordinary text', async () => {
     const note = "'); DROP TABLE transactions; --";
     await spend(100, { note });
-    assert.equal((await api('GET', '/api/transactions')).data[0].note, note);
+    assert.equal((await state()).transactions[0].note, note);
   });
   it('does not serve files outside the public folder', async () => {
     assert.equal((await fetch(`${base}/..%2fpackage.json`)).status, 404);
@@ -212,7 +273,7 @@ describe('bad input', () => {
 describe('accounts', () => {
   it('requires signing in for every budget route', async () => {
     cookie = '';
-    for (const path of ['week', 'transactions', 'settings', 'categories', 'goals', 'bills']) {
+    for (const path of ['state']) {
       assert.equal((await api('GET', `/api/${path}`)).status, 401, path);
     }
     assert.equal((await spend(100)).status, 401);
@@ -221,7 +282,7 @@ describe('accounts', () => {
   it('keeps people\u2019s budgets apart', async () => {
     await spend(12300, { note: 'private' });
     cookie = (await signUp('another')).session;
-    assert.deepEqual((await api('GET', '/api/transactions')).data, []);
+    assert.deepEqual((await state()).transactions, []);
     assert.equal((await api('DELETE', '/api/transactions/1')).status, 404);
   });
   it('signs in and out', async () => {
@@ -230,11 +291,11 @@ describe('accounts', () => {
     assert.deepEqual([wrong.status, wrong.data], [unknown.status, unknown.data]); // does not reveal who has an account
     const old = cookie;
     cookie = (await api('POST', '/api/signin', { login: 'TESTER', password: PASSWORD })).session;
-    assert.equal((await api('GET', '/api/week')).status, 200);
+    assert.equal((await api('GET', '/api/state')).status, 200);
     await api('POST', '/api/signout');
-    assert.equal((await api('GET', '/api/week')).status, 401);
+    assert.equal((await api('GET', '/api/state')).status, 401);
     cookie = old; // another device stays signed in
-    assert.equal((await api('GET', '/api/week')).status, 200);
+    assert.equal((await api('GET', '/api/state')).status, 200);
   });
   it('blocks repeated wrong passwords', async () => {
     let last;
@@ -300,7 +361,7 @@ describe('accounts', () => {
     old.exec('DROP INDEX idx_users_email; ALTER TABLE users DROP COLUMN email');
     old.close();
     await start();
-    assert.equal((await week()).spent, 4500);
+    assert.equal((await view()).spent, 4500);
     assert.equal((await api('GET', '/api/session')).data.email, null);
     assert.equal((await api('PUT', '/api/account/email', { email: 'late@example.com', password: PASSWORD })).status, 200);
     assert.equal((await api('POST', '/api/signin', { login: 'late@example.com', password: PASSWORD })).status, 200);
@@ -315,43 +376,66 @@ describe('accounts', () => {
     const old = cookie;
     assert.equal((await api('PUT', '/api/account/password', { password: 'wrong one here', new_password: 'a brand new password' })).status, 403);
     const changed = await api('PUT', '/api/account/password', { password: PASSWORD, new_password: 'a brand new password' });
-    assert.equal((await api('GET', '/api/week')).status, 401);
+    assert.equal((await api('GET', '/api/state')).status, 401);
     cookie = changed.session;
     assert.notEqual(cookie, old);
-    assert.equal((await api('GET', '/api/week')).status, 200);
+    assert.equal((await api('GET', '/api/state')).status, 200);
   });
   it('deletes an account and its data', async () => {
     await spend(100);
     assert.equal((await api('DELETE', '/api/account', { password: 'wrong one here' })).status, 403);
     assert.equal((await api('DELETE', '/api/account', { password: PASSWORD })).status, 200);
-    assert.equal((await api('GET', '/api/week')).status, 401);
+    assert.equal((await api('GET', '/api/state')).status, 401);
     cookie = (await signUp('tester')).session;
-    assert.deepEqual((await api('GET', '/api/transactions')).data, []);
+    assert.deepEqual((await state()).transactions, []);
   });
   it('keeps data and sessions after a restart', async () => {
     await spend(4500);
     stop();
     await start();
-    assert.equal((await week()).spent, 4500);
+    assert.equal((await view()).spent, 4500);
   });
   it('refuses changes sent from another website', async () => {
-    assert.equal((await api('POST', '/api/allowance', {}, { Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await api('POST', '/api/erase', {}, { Origin: 'https://evil.example' })).status, 403);
   });
   it('uses secure, script-proof cookies online', async () => {
     stop();
     await start({ online: true });
     assert.match((await signUp('online')).setCookie, /HttpOnly; SameSite=Lax; .*Secure/);
   });
-  it('gives data from version 1 to the first account only', async () => {
+  it('upgrades a Baon budget to Montra without losing anything', async () => {
     stop();
     rmSync(folder, { recursive: true });
-    const old = openDatabase(join(folder, 'budget.db'));
-    old.exec("INSERT INTO transactions (type, amount, date) VALUES ('expense', 777, '2026-01-14')");
+    const file = join(folder, 'budget.db');
+    const old = openOldDatabase(file);
+    old.exec(`
+      UPDATE settings SET weekly_allowance = 150000;
+      UPDATE categories SET weekly_limit = 50000 WHERE name = 'Food';
+      INSERT INTO transactions (type, amount, date, allowance_week) VALUES ('income', 150000, '2026-01-12', '2026-01-12');
+      INSERT INTO transactions (type, amount, date, category_id) VALUES ('expense', 12345, '2026-01-13', 1);
+      INSERT INTO bills (name, amount, due_date, due_day, repeats) VALUES ('Load', 9900, '2026-01-17', 17, 'monthly');
+      INSERT INTO goals (name, target) VALUES ('Laptop', 2500000);
+      INSERT INTO goal_moves (goal_id, amount, date) VALUES (1, 20000, '2026-01-13');`);
     old.close();
     await start();
     cookie = (await signUp('first')).session;
-    assert.equal((await week()).spent, 777);
+    const s = await state();
+    const v = overview(s);
+    assert.deepEqual([s.settings.cycle_type, s.settings.onboarded, s.settings.sample], ['weekly', 1, 0]);
+    assert.deepEqual([v.cycle.start, v.cycle.end], ['2026-01-12', '2026-01-18']);
+    assert.deepEqual([v.received, v.spent, v.cash, v.protected_savings], [150000, 12345, 150000 - 12345 - 20000, 20000]);
+    assert.deepEqual([s.categories[0].name, v.categories[0].cycle_plan, v.categories[0].spent], ['Food', 50000, 12345]);
+    assert.deepEqual([s.income[0].amount, s.income[0].next_date], [150000, '2026-01-19']);
+    assert.deepEqual([v.reserved, v.safe], [9900, 150000 - 12345 - 20000 - 9900]); // same answer Baon gave
+    assert.ok(existsSync(join(folder, 'users', '1.db')));
     cookie = (await signUp('second')).session;
-    assert.equal((await week()).spent, 0);
+    assert.equal((await state()).transactions.length, 0);
+  });
+  it('keeps a copy of the file from before the upgrade', async () => {
+    const file = join(folder, 'old.db');
+    openOldDatabase(file).close();
+    openDatabase(file, today).close();
+    openDatabase(file, today).close(); // a second start changes nothing
+    assert.ok(existsSync(`${file}.before-montra`));
   });
 });

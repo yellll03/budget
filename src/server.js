@@ -34,7 +34,7 @@ server.on('error', (error) => {
 
 // Offline, only this computer can connect. Railway needs the app open to its network.
 server.listen(port, online ? '0.0.0.0' : '127.0.0.1', () => {
-  console.log(online ? `Baon is running on port ${port}` : `Baon is running at http://localhost:${port}`);
+  console.log(online ? `Montra is running on port ${port}` : `Montra is running at http://localhost:${port}`);
   console.log(`Data is saved in ${dataDir}`);
 });
 

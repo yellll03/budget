@@ -1,44 +1,6 @@
-// Small helpers shared by every page: building elements, formatting, dialogs.
-
-/** h('p', { class: 'muted' }, 'Hello') -> <p class="muted">Hello</p>. Text is always escaped. */
-export function h(tag, props = {}, ...children) {
-  const element = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value == null || value === false) continue;
-    if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
-    else if (key === 'style') element.style.cssText = value;
-    else if (key === 'value') element.value = value;
-    else element.setAttribute(key, value === true ? '' : value);
-  }
-  element.append(...children.flat().filter((child) => child != null && child !== false));
-  return element;
-}
-
-// ---------- Money and dates ----------
-
-const whole = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 0 });
-const exact = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-export function peso(centavos) {
-  const size = Math.abs(centavos);
-  return `${centavos < 0 ? '−' : ''}₱${(size % 100 ? exact : whole).format(size / 100)}`;
-}
-
-/** "1,250.50" -> 125050 centavos. Works on the text itself, so no rounding errors. */
-export function parsePeso(value) {
-  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(value.replace(/[₱,\s]/g, ''));
-  return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : NaN;
-}
-
-const format = (options) => {
-  const formatter = new Intl.DateTimeFormat('en-PH', { ...options, timeZone: 'UTC' });
-  return (date) => formatter.format(new Date(`${date}T00:00:00Z`));
-};
-export const shortDate = format({ month: 'short', day: 'numeric' });
-export const longDate = format({ weekday: 'long', month: 'long', day: 'numeric' });
-export const fullDate = format({ month: 'short', day: 'numeric', year: 'numeric' });
-export const weekday = format({ weekday: 'short' });
-export const fullWeekday = format({ weekday: 'long' });
+// Building blocks used on every page.
+import { html, useEffect, useId, useRef, useState } from './react.js';
+import { money, moneyInput, parseMoney, symbol } from './format.js';
 
 // ---------- Server ----------
 
@@ -51,174 +13,203 @@ export async function api(method, path, body) {
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
     });
   } catch {
-    throw new Error('Can’t reach Baon. Check your connection, then try again.');
+    throw new Error('Can’t reach Montra. Check your connection, then try again.');
   }
-  const data = await response.json();
+  const data = await response.json().catch(() => ({ error: 'Something went wrong. Try again in a moment.' }));
   if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status, fields: data.fields });
   return data;
 }
 
-// ---------- Messages ----------
+// ---------- Small pieces ----------
 
-let toastTimer;
-export function toast(message) {
-  const element = document.getElementById('toast');
-  element.textContent = message;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { element.textContent = ''; }, 4000);
+const ICONS = {
+  home: 'M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',
+  budget: 'M4 7h16v12H4zM4 7l2-3h12l2 3M15 13h2',
+  goals: 'M6 21V4M6 5h11l-2.500 4 2.500 4H6',
+  assistant: 'M4 5h16v11H10l-5 4v-4H4zM8.500 9.500h7M8.500 12.500h4',
+  plus: 'M12 5v14M5 12h14',
+  close: 'M6 6l12 12M18 6 6 18',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4',
+  send: 'M5 12h13M12.500 6.500 18 12l-5.500 5.500',
+  next: 'M9 5l7 7-7 7',
+};
+export const Icon = ({ name, size = 22 }) => html`
+  <svg class="icon" viewBox="0 0 24 24" width=${size} height=${size} fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
+
+const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A figure that counts to its new value when it changes. */
+export function Amount({ value, sign, ...rest }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    if (start === value || still() || document.hidden) { from.current = value; setShown(value); return undefined; }
+    const began = performance.now();
+    let frame;
+    const step = (now) => {
+      const t = Math.min(1, (now - began) / 380);
+      const next = t === 1 ? value : Math.round((start + (value - start) * (1 - (1 - t) ** 3)) / 100) * 100;
+      from.current = next;
+      setShown(next);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(frame); from.current = value; };
+  }, [value]);
+  return html`<span class="num" ...${rest}>${sign ?? ''}${money(shown)}</span>`;
+}
+
+export const Meter = ({ value, max, label, tone }) => {
+  const percent = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  return html`<div class=${`meter ${tone ?? ''}`} role="progressbar" aria-label=${label} aria-valuenow=${Math.round(percent)} aria-valuemin="0" aria-valuemax="100"><i style=${{ width: `${percent}%` }} /></div>`;
+};
+
+export const Section = ({ title, action, children, class: name = '' }) => html`
+  <section class=${name}>
+    <div class="section-head"><h2>${title}</h2>${action}</div>
+    ${children}
+  </section>`;
+
+export const Empty = ({ title, children, action }) => html`
+  <div class="empty"><strong>${title}</strong>${children && html`<p>${children}</p>`}${action}</div>`;
+
+export const Facts = ({ facts }) => facts.length > 0 && html`
+  <dl class="facts">${facts.map(([label, value]) => html`<div key=${label}><dt>${label}</dt><dd class="num">${value}</dd></div>`)}</dl>`;
+
+export const Tabs = ({ label, tabs, value, onChange }) => html`
+  <div class="tabs" role="group" aria-label=${label}>
+    ${tabs.map(([id, name]) => html`<button key=${id} type="button" aria-pressed=${value === id} onClick=${() => onChange(id)}>${name}</button>`)}
+  </div>`;
+
+// ---------- Sheets: a side drawer on wide screens, a bottom sheet on phones ----------
+
+export function Sheet({ title, onClose, children }) {
+  const ref = useRef();
+  const heading = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    dialog.showModal();
+    return () => { dialog.close(); opener?.focus?.(); };
+  }, []);
+  return html`
+    <dialog ref=${ref} class="sheet" aria-labelledby=${heading}
+      onCancel=${(event) => { if (event.target === ref.current) { event.preventDefault(); onClose(); } }}
+      onMouseDown=${(event) => event.target === ref.current && onClose()}>
+      <div class="sheet-body">
+        <div class="sheet-head"><h2 id=${heading}>${title}</h2>
+          <button type="button" class="icon-button" aria-label="Close" onClick=${onClose}><${Icon} name="close" /></button></div>
+        ${children}
+      </div>
+    </dialog>`;
 }
 
 // ---------- Forms ----------
-// A field is { name, label, kind, value, hint, required, options, wide, check, rules }.
-// kind: text (default), money, date, select, switch, checkbox, email, password.
-// check(value, values) returns what is wrong, or '' when it is fine.
-// rules(value, values) returns a live checklist of [text, met].
+// A field is { name, label, kind, hint, required, missing, check, show, options, rules, max }.
+// kind: text (default), money, number, date, select, choice, checkbox, email, password.
+// check(value, values) says what is wrong, or '' when fine. show(values) hides fields that don't apply.
 
-let fieldCount = 0;
+function Field({ field, value, values, error, onChange, onLeave }) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  const { kind = 'text' } = field;
+  const common = {
+    id, name: field.name, 'aria-invalid': error ? 'true' : undefined,
+    'aria-describedby': `${id}-note`, 'aria-required': field.required || undefined,
+    onBlur: onLeave,
+  };
+  const type = (event) => onChange(event.target.value);
 
-function control(field) {
-  if (field.kind === 'switch') {
-    return h('fieldset', { class: 'switch wide', 'aria-label': field.label }, field.options.map(([value, label]) =>
-      h('label', {}, h('input', { type: 'radio', name: field.name, value, checked: value === field.value }), h('span', {}, label))));
+  if (kind === 'choice') {
+    return html`<fieldset class="field"><legend>${field.label}</legend><div class="choice">
+      ${field.options.map(([option, label]) => html`<label key=${option}>
+        <input type="radio" name=${`${id}-choice`} checked=${value === option} onChange=${() => onChange(option)} /><span>${label}</span></label>`)}
+    </div></fieldset>`;
   }
-  if (field.kind === 'checkbox') {
-    return h('label', { class: 'check wide' },
-      h('input', { type: 'checkbox', name: field.name, checked: field.value }), h('span', {}, field.label));
+  if (kind === 'checkbox') {
+    return html`<label class="check"><input type="checkbox" name=${field.name} checked=${Boolean(value)} onChange=${(event) => onChange(event.target.checked)} />
+      <span>${field.label}${field.hint && html`<small>${field.hint}</small>`}</span></label>`;
   }
-  const id = `field-${++fieldCount}`;
-  const common = { id, name: field.name, 'aria-required': field.required && 'true', 'aria-describedby': `${id}-error` };
   let input;
-  if (field.kind === 'select') {
-    input = h('select', common, field.options.map(([value, label]) =>
-      h('option', { value, selected: String(value) === String(field.value ?? '') }, label)));
-  } else if (field.kind === 'money') {
-    input = h('span', { class: 'peso' }, h('input', {
-      ...common, inputmode: 'decimal', autocomplete: 'off', placeholder: '0.00',
-      value: field.value == null ? '' : (field.value / 100).toFixed(field.value % 100 ? 2 : 0),
-    }));
+  if (kind === 'select') {
+    input = html`<select ...${common} value=${value ?? ''} onChange=${type}>${field.options.map(([option, label]) => html`<option key=${option} value=${option}>${label}</option>`)}</select>`;
+  } else if (kind === 'money') {
+    input = html`<span class="with-symbol"><span aria-hidden="true">${symbol()}</span><input ...${common} inputMode="decimal" autoComplete="off" placeholder="0" value=${value ?? ''} onChange=${type} /></span>`;
+  } else if (kind === 'password') {
+    input = html`<span class="with-button"><input ...${common} type=${visible ? 'text' : 'password'} maxLength="200" autoComplete=${field.autocomplete} value=${value ?? ''} onChange=${type} />
+      <button type="button" class="link" aria-label=${`${visible ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`} onClick=${() => setVisible(!visible)}>${visible ? 'Hide' : 'Show'}</button></span>`;
   } else {
-    input = h('input', {
-      ...common, type: field.kind ?? 'text', value: field.value ?? '', maxlength: field.max,
-      autocomplete: field.autocomplete ?? 'off', autocapitalize: field.autocomplete && 'none', spellcheck: field.autocomplete && 'false',
-    });
+    input = html`<input ...${common} type=${kind} maxLength=${field.max} inputMode=${kind === 'number' ? 'numeric' : undefined}
+      autoComplete=${field.autocomplete ?? 'off'} autoCapitalize=${field.autocomplete ? 'none' : undefined} value=${value ?? ''} onChange=${type} />`;
   }
-  if (field.kind === 'password') {
-    const box = input;
-    const toggle = h('button', {
-      type: 'button', class: 'quiet small-button', 'aria-label': `Show ${field.label.toLowerCase()}`,
-      onclick: () => {
-        const show = box.type === 'password';
-        box.type = show ? 'text' : 'password';
-        toggle.textContent = show ? 'Hide' : 'Show';
-        toggle.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`);
-      },
-    }, 'Show');
-    input = h('span', { class: 'reveal' }, box, toggle);
-  }
-  return h('div', { class: `field ${field.wide ? 'wide' : ''}`, 'data-field': field.name },
-    h('label', { for: id }, h('span', {}, field.label, field.hint && h('span', { class: 'hint' }, ` (${field.hint})`))),
-    input,
-    field.rules && h('ul', { class: 'rules' }),
-    h('p', { class: 'field-error', id: `${id}-error` }));
+  return html`<div class="field">
+    <label for=${id}>${field.label}${!field.required && !field.quiet && html`<small> optional</small>`}</label>
+    ${input}
+    ${field.rules && html`<ul class="rules">${field.rules(value ?? '', values).map(([text, met]) => html`<li key=${text} class=${met ? 'met' : ''}>${text}<span class="sr">${met ? ', done' : ', not yet'}</span></li>`)}</ul>`}
+    <p id=${`${id}-note`} class=${error ? 'error' : 'hint'}>${error || field.hint}</p>
+  </div>`;
 }
 
-/** Shows or clears the message under one field. */
-function setFieldError(form, name, message) {
-  const box = form.querySelector(`[data-field="${name}"]`);
-  if (!box) return false;
-  box.querySelector('.field-error').textContent = message;
-  const input = box.querySelector('input, select');
-  if (message) input.setAttribute('aria-invalid', 'true');
-  else input.removeAttribute('aria-invalid');
-  return true;
-}
+export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, children, secondary }) {
+  const [values, setValues] = useState(() => Object.fromEntries(fields.map((field) => {
+    const start = initial[field.name] ?? field.value;
+    return [field.name, field.kind === 'money' ? moneyInput(start) : start ?? (field.kind === 'checkbox' ? false : '')];
+  })));
+  const [errors, setErrors] = useState({});
+  const [failure, setFailure] = useState('');
+  const [working, setWorking] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const form = useRef();
+  const shown = fields.filter((field) => !field.show || field.show(values));
 
-function readFields(form, fields) {
-  const values = {};
-  const problems = {};
-  const data = new FormData(form);
-  for (const field of fields) {
-    const raw = data.get(field.name) ?? '';
-    if (field.kind === 'checkbox') values[field.name] = data.has(field.name);
-    else if (field.kind === 'money') values[field.name] = raw.trim() ? parsePeso(raw) : null;
-    else if (field.number) values[field.name] = raw === '' ? null : Number(raw);
-    else values[field.name] = raw;
-
-    if (field.required && !raw.trim()) problems[field.name] = field.missing ?? `Enter ${field.label.toLowerCase()}.`;
-    else if (field.kind === 'money' && Number.isNaN(values[field.name])) problems[field.name] = 'Type an amount such as 150 or 150.50.';
-  }
-  for (const field of fields) {
-    const message = !problems[field.name] && field.check?.(values[field.name], values);
-    if (message) problems[field.name] = message;
-  }
-  return { values, problems };
-}
-
-export function buildForm({ fields, submit, busy, buttonClass = 'primary', onsubmit, extra }) {
-  const error = h('p', { class: 'error', role: 'alert' });
-  const button = h('button', { class: buttonClass }, submit);
-
-  /** Puts each message under its field and moves to the first one. */
-  const showProblems = (problems) => {
-    const shown = Object.entries(problems).filter(([name, message]) => setFieldError(form, name, message));
-    if (!shown.length) return false;
-    form.querySelector('[aria-invalid]').focus();
-    return true;
+  const problem = (field, all = values) => {
+    const value = all[field.name];
+    const text = String(value ?? '').trim();
+    if (field.required && !text) return field.missing ?? `Enter ${field.label.toLowerCase()}.`;
+    if (field.kind === 'money' && text && !(parseMoney(text) >= (field.zero ? 0 : 1))) return 'Enter an amount such as 150 or 150.50.';
+    return (text && field.check?.(value, all)) || '';
   };
-  const updateRules = () => {
-    for (const field of fields.filter((item) => item.rules)) {
-      const { values } = readFields(form, fields);
-      form.querySelector(`[data-field="${field.name}"] .rules`).replaceChildren(...field.rules(values[field.name], values).map(([text, met]) =>
-        h('li', { class: met && 'met' }, text, h('span', { class: 'sr-only' }, met ? ', done' : ', not yet'))));
+  const show = (found) => {
+    setErrors(found);
+    requestAnimationFrame(() => form.current?.querySelector('[aria-invalid="true"]')?.focus());
+  };
+  const attempt = async (work) => {
+    setWorking(true);
+    setFailure('');
+    try {
+      await work();
+    } catch (error) {
+      const known = Object.fromEntries(Object.entries(error.fields ?? {}).filter(([name]) => shown.some((field) => field.name === name)));
+      if (Object.keys(known).length) show(known);
+      else setFailure(error.message);
     }
+    if (form.current) setWorking(false);
+  };
+  const send = (event) => {
+    event.preventDefault();
+    if (working) return;
+    const found = Object.fromEntries(shown.map((field) => [field.name, problem(field)]).filter(([, message]) => message));
+    if (Object.keys(found).length) { show(found); return; }
+    const ready = Object.fromEntries(shown.map((field) => {
+      const value = values[field.name];
+      if (field.kind === 'money') return [field.name, String(value).trim() ? parseMoney(value) : null];
+      if (field.kind === 'number' || field.numeric) return [field.name, value === '' ? null : Number(value)];
+      return [field.name, value];
+    }));
+    attempt(() => onSubmit(ready));
   };
 
-  const form = h('form', {
-    method: 'post', novalidate: true,
-    oninput: (event) => { setFieldError(form, event.target.name, ''); updateRules(); },
-    // Check a field when the person leaves it, but don't complain about one they haven't filled in yet.
-    onfocusout: (event) => {
-      const field = fields.find((item) => item.name === event.target.name && item.check);
-      if (field && event.target.value) setFieldError(form, field.name, readFields(form, fields).problems[field.name] ?? '');
-    },
-    onsubmit: async (event) => {
-      event.preventDefault();
-      if (button.disabled) return;
-      error.textContent = '';
-      for (const field of fields) setFieldError(form, field.name, '');
-      const { values, problems } = readFields(form, fields);
-      if (showProblems(problems)) return;
-      button.disabled = true;
-      if (busy) button.textContent = busy;
-      try {
-        await onsubmit(values);
-      } catch (problem) {
-        if (!problem.fields || !showProblems(problem.fields)) error.textContent = problem.message;
-      } finally {
-        button.disabled = false;
-        button.textContent = submit;
-      }
-    },
-  }, fields.length > 0 && h('div', { class: 'fields' }, fields.map(control)), error,
-  extra ? h('div', { class: 'buttons' }, extra, button) : h('div', {}, button));
-  updateRules();
-  return form;
+  return html`<form ref=${form} method="post" noValidate onSubmit=${send}>
+    ${shown.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]} values=${values} error=${errors[field.name]}
+      onChange=${(value) => { setValues((old) => ({ ...old, [field.name]: value, ...field.also?.(value, old) })); setErrors((old) => ({ ...old, [field.name]: '' })); }}
+      onLeave=${() => { if (String(values[field.name] ?? '').trim()) setErrors((old) => ({ ...old, [field.name]: problem(field) })); }} />`)}
+    ${typeof children === 'function' ? children(values) : children}
+    ${failure && html`<p class="error" role="alert">${failure}</p>`}
+    ${asking ? html`<div class="confirm" role="alert"><p>${remove.question}</p>
+        <div class="buttons"><button type="button" class="primary" disabled=${working} onClick=${() => attempt(remove.run)}>${remove.label}</button>
+        <button type="button" onClick=${() => setAsking(false)}>Keep it</button></div></div>`
+      : html`<div class="buttons"><button class="primary" disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${secondary}
+        ${remove && html`<button type="button" class="link end" onClick=${() => setAsking(true)}>${remove.label}</button>`}</div>`}
+  </form>`;
 }
-
-const dialog = () => document.getElementById('dialog');
-
-export function openForm({ title, message, onsubmit, ...rest }) {
-  const form = buildForm({
-    ...rest,
-    extra: h('button', { type: 'button', class: 'quiet', onclick: () => dialog().close() }, 'Cancel'),
-    onsubmit: async (values) => { await onsubmit(values); dialog().close(); },
-  });
-  dialog().replaceChildren(
-    h('h2', { id: 'dialog-title' }, title),
-    message ? h('p', { style: 'margin-bottom:18px' }, message) : '', form);
-  dialog().showModal();
-  return form;
-}
-
-export const confirmDelete = ({ title, message, submit, onsubmit }) =>
-  openForm({ title, message, submit, onsubmit, fields: [], buttonClass: 'danger' });

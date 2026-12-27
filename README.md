@@ -1,6 +1,6 @@
-# Baon
+# Montra
 
-A budget tracker for a student on a weekly allowance, in Philippine pesos. Each person signs in to their own budget. It runs on your computer or online on Railway.
+Your money. Your lifestyle. A personal finance companion that shows what you can safely spend after bills and savings. It used to be called Baon.
 
 ## Start it on your computer
 
@@ -15,16 +15,17 @@ A budget tracker for a student on a weekly allowance, in Philippine pesos. Each 
 
 There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
 
-## How the weekly number works
+## How the numbers work
 
-    left this week = allowance + other income
-                     - expenses
-                     - money moved to savings
-                     - unpaid bills due by the end of the week (overdue ones included)
+    cash now      = opening balance + income received - expenses - money moved to savings
+    safe to spend = cash now - unpaid bills due before your next income - savings still planned
 
-- **Allowance:** the current week counts your allowance even before you receive it. Click "I got my allowance" when it arrives so it is also added to your money on hand.
-- **Bills:** paying a bill adds an expense and moves a repeating bill to its next due date. Deleting that expense makes the bill due again.
-- **Limits:** a category limit covers one week. Going over shows a warning and does not block the entry.
+- **Bills** are set aside while unpaid. Paying one lowers cash and the amount set aside together, so safe-to-spend doesn't move.
+- **Savings** leave cash when you move them to a goal. They are protected, and are never counted as an expense.
+- **Installments** split a total exactly. Fees are only what you type in.
+- **Money cycle**: weekly, twice monthly, monthly, irregular or custom dates. Plans adjust to fit.
+
+The assistant in `public/assistant.js` follows written rules. No AI service is connected. It reads figures from `public/money.js` and only drafts changes; nothing is saved until the person confirms.
 
 ## Files
 
@@ -34,15 +35,17 @@ There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
 | `src/app.js` | Matches each web address to an action |
 | `src/accounts.js` | Accounts, passwords and sign-in sessions |
 | `src/limiter.js` | Slows down password guessing |
-| `src/budget.js` | The budgeting rules and database queries |
-| `src/db.js` | The database tables |
-| `src/dates.js` | Week and due date calculations |
-| `public/rules.js` | Email, username and password rules, shared by the page and the server |
-| `public/` | The web page: `app.js` has the pages, `ui.js` the shared helpers |
-| `test/budget.test.js` | Automated tests |
+| `src/budget.js` | Checks and saves changes, and undo |
+| `src/db.js` | The database tables, and the upgrade from Baon |
+| `public/money.js` | Every calculation, used by the page and the tests |
+| `public/assistant.js` | The assistant's rules |
+| `public/app.js`, `pages.js`, `sheets.js`, `chat.js`, `account.js` | The interface, in React without a build step |
+| `public/ui.js`, `brand.js`, `style.css` | Building blocks, the logo, and the colors and spacing |
+| `public/rules.js`, `dates.js`, `format.js` | Account rules, dates, and how money is written |
+| `test/` | Automated tests |
 | `Dockerfile`, `railway.json` | How Railway builds and checks the app |
 
-Good reading order: `db.js`, `budget.js`, `app.js`, then `public/app.js`.
+Good reading order: `public/money.js`, `src/db.js`, `src/budget.js`, then `public/pages.js`.
 
 ## Run the tests
 
@@ -64,6 +67,8 @@ Run only one copy (replica) of the service, because SQLite files belong to one s
 
 Accounts (username, email and scrambled password) are in `data/accounts.db`, and each person's budget is a separate file in `data/users/`. To back up, stop the app and copy the `data` folder.
 
+The first time Montra opens a Baon file, it saves an untouched copy beside it ending in `.before-montra`.
+
 Passwords are stored as salted scrypt hashes, never as text. The app does not send email yet, so it cannot confirm an address or reset a forgotten password. Whoever runs the server can open the budget files, so tell the people you invite.
 
 ## Settings
@@ -76,4 +81,4 @@ Set these environment variables if you need them:
 - `SIGNUP_CODE`: the invite code, used only when `INVITE_ONLY` is `true`
 - `TIME_ZONE`: decides when a new day starts (default `Asia/Manila`)
 
-The Hanken Grotesk font is included under the SIL Open Font License (`public/fonts/OFL.txt`).
+The Manrope font is included under the SIL Open Font License (`public/fonts/OFL.txt`). React and htm are in `public/vendor/`.

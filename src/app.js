@@ -17,29 +17,28 @@ const TYPES = {
 function buildRoutes() {
   // [method, path, handler]. ":id" becomes a number passed as `id`.
   // `budget` is always the signed-in person's own budget.
+  // Every change answers with the full, updated records and a token that can undo it.
   return [
-    ['GET', '/api/week', ({ budget, query }) => budget.getWeek(query.get('date'))],
-    ['GET', '/api/settings', ({ budget }) => budget.getSettings()],
-    ['PUT', '/api/settings', ({ budget, body }) => budget.updateSettings(body)],
-    ['POST', '/api/allowance', ({ budget }) => budget.receiveAllowance()],
-
-    ['GET', '/api/transactions', ({ budget, query }) => budget.listTransactions(Object.fromEntries(query))],
+    ['GET', '/api/state', ({ budget }) => budget.getState()],
+    ['POST', '/api/undo', ({ budget, body }) => budget.undo(body)],
+    ['PUT', '/api/settings', ({ budget, body }) => budget.saveSettings(body)],
+    ['PUT', '/api/plans', ({ budget, body }) => budget.savePlans(body)],
+    ['POST', '/api/sample', ({ budget }) => budget.loadSample()],
+    ['POST', '/api/erase', ({ budget }) => budget.erase()],
     ['POST', '/api/transactions', ({ budget, body }) => budget.saveTransaction(null, body)],
     ['PUT', '/api/transactions/:id', ({ budget, id, body }) => budget.saveTransaction(id, body)],
     ['DELETE', '/api/transactions/:id', ({ budget, id }) => budget.deleteTransaction(id)],
-
-    ['GET', '/api/categories', ({ budget }) => budget.listCategories()],
     ['POST', '/api/categories', ({ budget, body }) => budget.saveCategory(null, body)],
     ['PUT', '/api/categories/:id', ({ budget, id, body }) => budget.saveCategory(id, body)],
     ['DELETE', '/api/categories/:id', ({ budget, id }) => budget.deleteCategory(id)],
-
-    ['GET', '/api/goals', ({ budget }) => budget.listGoals()],
+    ['POST', '/api/income', ({ budget, body }) => budget.saveIncome(null, body)],
+    ['PUT', '/api/income/:id', ({ budget, id, body }) => budget.saveIncome(id, body)],
+    ['DELETE', '/api/income/:id', ({ budget, id }) => budget.deleteIncome(id)],
+    ['POST', '/api/income/:id/receive', ({ budget, id, body }) => budget.receiveIncome(id, body)],
     ['POST', '/api/goals', ({ budget, body }) => budget.saveGoal(null, body)],
     ['PUT', '/api/goals/:id', ({ budget, id, body }) => budget.saveGoal(id, body)],
     ['DELETE', '/api/goals/:id', ({ budget, id }) => budget.deleteGoal(id)],
     ['POST', '/api/goals/:id/moves', ({ budget, id, body }) => budget.moveGoalMoney(id, body)],
-
-    ['GET', '/api/bills', ({ budget }) => budget.listBills()],
     ['POST', '/api/bills', ({ budget, body }) => budget.saveBill(null, body)],
     ['PUT', '/api/bills/:id', ({ budget, id, body }) => budget.saveBill(id, body)],
     ['DELETE', '/api/bills/:id', ({ budget, id }) => budget.deleteBill(id)],
@@ -58,7 +57,7 @@ async function readJson(request) {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 10_000) throw new InputError('That request is too large.', 413);
+    if (size > 20_000) throw new InputError('That request is too large.', 413);
     chunks.push(chunk);
   }
   let body;
@@ -198,8 +197,7 @@ export function createApp({ accounts, online = false, inviteCode = '' }) {
       const id = Number(url.pathname.match(route.pattern)[1]);
       const budget = accounts.budgetFor(user.id);
       const result = route.handler({ budget, id, body, query: url.searchParams });
-      const created = request.method === 'POST' && !/\/(moves|pay)$/.test(url.pathname);
-      sendJson(response, created ? 201 : 200, result);
+      sendJson(response, 200, result);
     } catch (error) {
       if (error instanceof InputError) return sendJson(response, error.status, { error: error.message, fields: error.fields });
       if (error instanceof URIError || error.code === 'ERR_INVALID_URL') return sendJson(response, 400, { error: 'Bad address.' });

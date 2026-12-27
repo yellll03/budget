@@ -85,7 +85,7 @@ export function openAccounts(dataDir, today) {
   function budgetFor(userId) {
     let entry = open.get(userId);
     if (!entry) {
-      const database = openDatabase(budgetFile(userId));
+      const database = openDatabase(budgetFile(userId), today());
       entry = { database, budget: createBudget(database, today) };
     }
     open.delete(userId);
@@ -194,7 +194,7 @@ export function openAccounts(dataDir, today) {
     await confirmPassword(userId, input.password);
     run('DELETE FROM users WHERE id = ?', userId);
     closeBudget(userId);
-    rmSync(budgetFile(userId), { force: true });
+    for (const ending of ['', '.before-montra']) rmSync(budgetFile(userId) + ending, { force: true });
   }
 
   function close() {

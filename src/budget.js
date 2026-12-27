@@ -1,8 +1,10 @@
-// The budgeting rules. Nothing in this file knows about HTTP, so it can be
-// tested or reused on its own.
+// Saves changes to one person's records. Each function checks its input first.
+// The arithmetic behind every figure lives in public/money.js.
 
-import { addDays, daysBetween, isDate, nextDue, startOfWeek } from './dates.js';
+import { randomBytes } from 'node:crypto';
+import { addDays, addMonths, dayOf, isDate, nextDate } from './dates.js';
 import { inTransaction } from './db.js';
+import { amountDue, paidTowards, splitPayments } from '../public/money.js';
 
 export class InputError extends Error {
   /** fields says which form fields are wrong: { email: 'Enter your email address.' } */
@@ -12,39 +14,39 @@ export class InputError extends Error {
     this.fields = fields;
   }
 }
+const wrong = (field, message, status = 400) => new InputError(message, status, { [field]: message });
 
-const MAX_AMOUNT = 100_000_000_00; // ₱100 million, in centavos
+const MAX_AMOUNT = 100_000_000_00; // 100 million, in centavos
+const TABLES = ['settings', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves'];
+const CURRENCIES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD', 'CAD'];
 
 // ---------- Checking input ----------
 
-function money(value, label = 'Amount') {
+function money(value, field = 'amount') {
   if (!Number.isInteger(value) || value <= 0 || value > MAX_AMOUNT) {
-    throw new InputError(`${label} must be more than ₱0 and no more than ₱100,000,000.`);
+    throw wrong(field, 'Enter an amount above 0, up to 100,000,000.');
   }
   return value;
 }
-const optionalMoney = (value, label) => (value == null ? null : money(value, label));
+const optionalMoney = (value, field) => (value == null || value === 0 ? null : money(value, field));
 
-function text(value, label, max = 80) {
+function text(value, field, max = 60) {
   const clean = typeof value === 'string' ? value.trim() : '';
-  if (!clean) throw new InputError(`${label} is required.`);
-  if (clean.length > max) throw new InputError(`${label} can be at most ${max} characters.`);
+  if (!clean) throw wrong(field, 'Enter a name.');
+  if (clean.length > max) throw wrong(field, `Use ${max} characters or fewer.`);
   return clean;
 }
-
-function note(value) {
+function optionalText(value, field, max) {
   const clean = typeof value === 'string' ? value.trim() : '';
-  if (clean.length > 200) throw new InputError('Note can be at most 200 characters.');
+  if (clean.length > max) throw wrong(field, `Use ${max} characters or fewer.`);
   return clean;
 }
-
-function date(value, label = 'Date') {
-  if (!isDate(value)) throw new InputError(`${label} is not a valid date.`);
+function date(value, field = 'date') {
+  if (!isDate(value) || value < '2000-01-01' || value > '2100-12-31') throw wrong(field, 'Enter a valid date.');
   return value;
 }
-
-function oneOf(value, options, label) {
-  if (!options.includes(value)) throw new InputError(`${label} must be one of: ${options.join(', ')}.`);
+function oneOf(value, options, field) {
+  if (!options.includes(value)) throw wrong(field, 'Choose one of the options.');
   return value;
 }
 
@@ -52,296 +54,361 @@ export function createBudget(db, today) {
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
-  const sum = (sql, ...args) => one(sql, ...args).total ?? 0;
+  const insert = (sql, ...args) => Number(run(sql, ...args).lastInsertRowid);
 
   function find(table, id, label) {
     const row = one(`SELECT * FROM ${table} WHERE id = ?`, id); // table is never user input
     if (!row) throw new InputError(`That ${label} no longer exists.`, 404);
     return row;
   }
-
   function categoryId(value) {
     if (value == null) return null;
-    if (!Number.isInteger(value)) throw new InputError('Choose a category from the list.');
+    if (!Number.isInteger(value)) throw wrong('category_id', 'Choose a category from the list.');
     return find('categories', value, 'category').id;
+  }
+
+  // ---------- Reading ----------
+
+  function getState() {
+    const settings = one('SELECT * FROM settings');
+    return {
+      today: today(),
+      settings: { ...settings, preferences: JSON.parse(settings.preferences) },
+      categories: all('SELECT * FROM categories ORDER BY id'),
+      income: all('SELECT * FROM income ORDER BY id'),
+      bills: all('SELECT * FROM bills ORDER BY paid, due_date, id'),
+      goals: all('SELECT * FROM goals ORDER BY id'),
+      transactions: all('SELECT * FROM transactions ORDER BY date DESC, id DESC'),
+      moves: all('SELECT * FROM goal_moves ORDER BY date DESC, id DESC'),
+    };
+  }
+
+  // ---------- Undo ----------
+  // Before each change, everything is copied into one row. Undo puts that copy back.
+
+  function change(fn) {
+    return (...args) => {
+      const token = randomBytes(8).toString('hex');
+      inTransaction(db, () => {
+        const copy = JSON.stringify(Object.fromEntries(TABLES.map((table) => [table, all(`SELECT * FROM ${table}`)])));
+        fn(...args);
+        run('DELETE FROM undo');
+        run('INSERT INTO undo VALUES (?, ?)', token, copy);
+      });
+      return { state: getState(), undo: token };
+    };
+  }
+
+  function undo(input) {
+    const row = one('SELECT data FROM undo WHERE token = ?', String(input.token ?? ''));
+    if (!row) throw new InputError('That can’t be undone any more, because something changed after it.', 409);
+    const copy = JSON.parse(row.data);
+    inTransaction(db, () => {
+      for (const table of [...TABLES].reverse()) db.exec(`DELETE FROM ${table}`);
+      for (const table of TABLES) {
+        for (const record of copy[table]) {
+          const columns = Object.keys(record); // from the database itself, not from the request
+          run(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, ...Object.values(record));
+        }
+      }
+      run('DELETE FROM undo');
+    });
+    return { state: getState() };
   }
 
   // ---------- Settings ----------
 
-  const getSettings = () => one('SELECT weekly_allowance, week_start FROM settings');
-
-  function updateSettings(input) {
-    const allowance = optionalMoney(input.weekly_allowance, 'Weekly allowance');
-    const weekStart = oneOf(input.week_start, [0, 1, 2, 3, 4, 5, 6], 'First day of the week');
-    run('UPDATE settings SET weekly_allowance = ?, week_start = ?', allowance, weekStart);
-    return getSettings();
+  function saveSettings(input) {
+    const next = { ...one('SELECT * FROM settings') };
+    if ('display_name' in input) next.display_name = optionalText(input.display_name, 'display_name', 40);
+    if ('currency' in input) next.currency = oneOf(input.currency, CURRENCIES, 'currency');
+    if ('week_start' in input) next.week_start = oneOf(input.week_start, [0, 1, 2, 3, 4, 5, 6], 'week_start');
+    if ('cycle_type' in input) {
+      next.cycle_type = oneOf(input.cycle_type, ['weekly', 'semimonthly', 'monthly', 'irregular', 'custom'], 'cycle_type');
+    }
+    if ('cycle_day' in input) {
+      if (!Number.isInteger(input.cycle_day) || input.cycle_day < 1 || input.cycle_day > 28) throw wrong('cycle_day', 'Choose a day from 1 to 28.');
+      next.cycle_day = input.cycle_day;
+    }
+    if (next.cycle_type === 'custom' || next.cycle_type === 'irregular') {
+      if ('cycle_start' in input) next.cycle_start = date(input.cycle_start, 'cycle_start');
+      if ('cycle_end' in input) next.cycle_end = date(input.cycle_end, 'cycle_end');
+      next.cycle_start ??= today();
+      next.cycle_end ??= addDays(today(), 29);
+      if (next.cycle_end < next.cycle_start) throw wrong('cycle_end', 'The end date must come after the start date.');
+    }
+    if ('opening_cash' in input) {
+      if (!Number.isInteger(input.opening_cash) || Math.abs(input.opening_cash) > MAX_AMOUNT) throw wrong('opening_cash', 'Enter a valid amount.');
+      next.opening_cash = input.opening_cash;
+    }
+    if ('onboarded' in input) next.onboarded = input.onboarded ? 1 : 0;
+    if ('preferences' in input) {
+      const preferences = input.preferences;
+      if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) throw new InputError('Those preferences are not valid.');
+      const json = JSON.stringify({ ...JSON.parse(next.preferences), ...preferences });
+      if (json.length > 4000) throw new InputError('Those preferences are too long.');
+      next.preferences = json;
+    }
+    const { id, ...values } = next;
+    run(`UPDATE settings SET ${Object.keys(values).map((key) => `${key} = ?`).join(', ')}`, ...Object.values(values));
   }
 
-  // ---------- Categories ----------
-
-  const listCategories = () => all('SELECT * FROM categories ORDER BY id');
+  // ---------- Categories and plans ----------
 
   function saveCategory(id, input) {
-    const name = text(input.name, 'Name', 40);
-    const limit = optionalMoney(input.weekly_limit, 'Weekly limit');
+    const name = text(input.name, 'name', 40);
+    const plan = optionalMoney(input.plan, 'plan');
+    const every = oneOf(input.plan_every ?? 'month', ['week', 'month'], 'plan_every');
     const clash = one('SELECT id FROM categories WHERE name = ?', name);
-    if (clash && clash.id !== id) throw new InputError(`You already have a category called ${name}.`);
-    if (id == null) {
-      id = Number(run('INSERT INTO categories (name, weekly_limit) VALUES (?, ?)', name, limit).lastInsertRowid);
-    } else {
+    if (clash && clash.id !== id) throw wrong('name', `You already have a category called ${name}.`);
+    if (id == null) run('INSERT INTO categories (name, plan, plan_every) VALUES (?, ?, ?)', name, plan, every);
+    else {
       find('categories', id, 'category');
-      run('UPDATE categories SET name = ?, weekly_limit = ? WHERE id = ?', name, limit, id);
+      run('UPDATE categories SET name = ?, plan = ?, plan_every = ? WHERE id = ?', name, plan, every, id);
     }
-    return find('categories', id, 'category');
   }
-
   function deleteCategory(id) {
     find('categories', id, 'category');
     run('DELETE FROM categories WHERE id = ?', id);
   }
 
-  // ---------- Income and expenses ----------
-
-  function listTransactions({ month, type, category } = {}) {
-    const where = [];
-    const args = [];
-    if (month) {
-      if (!isDate(`${month}-01`)) throw new InputError('Month is not valid.');
-      where.push('t.date LIKE ?');
-      args.push(`${month}-%`);
+  /** Several plan amounts at once, for a suggestion the person accepted. */
+  function savePlans(input) {
+    if (!Array.isArray(input.categories) || !Array.isArray(input.goals) || input.categories.length + input.goals.length > 200) {
+      throw new InputError('Those plan changes are not valid.');
     }
-    if (type) {
-      where.push('t.type = ?');
-      args.push(oneOf(type, ['income', 'expense'], 'Type'));
+    for (const { id, plan } of input.categories) {
+      find('categories', id, 'category');
+      run('UPDATE categories SET plan = ? WHERE id = ?', optionalMoney(plan, 'plan'), id);
     }
-    if (category === 'none') {
-      where.push("t.category_id IS NULL AND t.type = 'expense'");
-    } else if (category) {
-      where.push('t.category_id = ?');
-      args.push(Number(category));
+    for (const { id, plan } of input.goals) {
+      find('goals', id, 'goal');
+      run('UPDATE goals SET plan = ? WHERE id = ?', optionalMoney(plan, 'plan'), id);
     }
-    return all(
-      `SELECT t.*, c.name AS category_name
-         FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
-        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-        ORDER BY t.date DESC, t.id DESC`,
-      ...args,
-    );
   }
+
+  // ---------- Income sources ----------
+
+  function saveIncome(id, input) {
+    const repeats = oneOf(input.repeats, ['weekly', 'semimonthly', 'monthly', 'irregular'], 'repeats');
+    const next = input.next_date ? date(input.next_date, 'next_date') : null;
+    if (!next && repeats !== 'irregular') throw wrong('next_date', 'Enter the next date you expect it.');
+    const values = [text(input.name, 'name'), money(input.amount), repeats, next, next ? dayOf(next) : null];
+    if (id == null) return run('INSERT INTO income (name, amount, repeats, next_date, pay_day) VALUES (?, ?, ?, ?, ?)', ...values);
+    const old = find('income', id, 'income source');
+    if (old.next_date === next) values[4] = old.pay_day;
+    return run('UPDATE income SET name = ?, amount = ?, repeats = ?, next_date = ?, pay_day = ? WHERE id = ?', ...values, id);
+  }
+  function deleteIncome(id) {
+    find('income', id, 'income source');
+    run('DELETE FROM income WHERE id = ?', id);
+  }
+  /** Records the money as received, then moves the source to its next date. */
+  function receiveIncome(id, input) {
+    const source = find('income', id, 'income source');
+    run("INSERT INTO transactions (type, amount, date, note) VALUES ('income', ?, ?, ?)", money(input.amount), date(input.date), source.name);
+    const next = source.repeats === 'irregular' || !source.next_date ? null
+      : nextDate(source.next_date, source.repeats, source.pay_day ?? undefined);
+    run('UPDATE income SET next_date = ? WHERE id = ?', next, id);
+  }
+
+  // ---------- Transactions ----------
 
   function saveTransaction(id, input) {
-    const type = oneOf(input.type, ['income', 'expense'], 'Type');
-    const values = [
-      type,
-      money(input.amount),
-      date(input.date),
-      note(input.note),
-      type === 'expense' ? categoryId(input.category_id) : null,
-    ];
+    const type = oneOf(input.type, ['income', 'expense'], 'type');
+    const values = [type, money(input.amount), date(input.date), optionalText(input.note, 'note', 120),
+      type === 'expense' ? categoryId(input.category_id) : null];
     if (id == null) {
-      id = Number(
-        run('INSERT INTO transactions (type, amount, date, note, category_id) VALUES (?, ?, ?, ?, ?)', ...values)
-          .lastInsertRowid,
-      );
-    } else {
-      const old = find('transactions', id, 'entry');
-      if (old.type !== type && (old.allowance_week || old.bill_due)) {
-        throw new InputError('Allowance and bill payments cannot switch between income and expense.');
-      }
-      run('UPDATE transactions SET type = ?, amount = ?, date = ?, note = ?, category_id = ? WHERE id = ?', ...values, id);
+      run('INSERT INTO transactions (type, amount, date, note, category_id) VALUES (?, ?, ?, ?, ?)', ...values);
+      return;
     }
-    return find('transactions', id, 'entry');
+    const old = find('transactions', id, 'transaction');
+    if (old.type !== type && old.bill_due) throw wrong('type', 'A bill payment can’t become income. Delete it instead.');
+    run('UPDATE transactions SET type = ?, amount = ?, date = ?, note = ?, category_id = ? WHERE id = ?', ...values, id);
+    settleBill(old.bill_id, old.bill_due);
   }
-
   function deleteTransaction(id) {
-    const entry = find('transactions', id, 'entry');
-    inTransaction(db, () => {
-      run('DELETE FROM transactions WHERE id = ?', id);
-      if (!entry.bill_id) return;
-      // Deleting the latest payment of a bill makes that bill due again.
-      const newer = one('SELECT 1 FROM transactions WHERE bill_id = ? AND bill_due > ?', entry.bill_id, entry.bill_due);
-      if (!newer) run('UPDATE bills SET due_date = ?, paid = 0 WHERE id = ?', entry.bill_due, entry.bill_id);
-    });
+    const entry = find('transactions', id, 'transaction');
+    run('DELETE FROM transactions WHERE id = ?', id);
+    settleBill(entry.bill_id, entry.bill_due);
   }
 
-  function receiveAllowance() {
-    const { weekly_allowance: amount, week_start: weekStart } = getSettings();
-    if (!amount) throw new InputError('Set your weekly allowance first.');
-    const start = startOfWeek(today(), weekStart);
-    if (allowanceReceived(start)) throw new InputError('This week’s allowance is already recorded.', 409);
-    const { lastInsertRowid } = run(
-      "INSERT INTO transactions (type, amount, date, note, allowance_week) VALUES ('income', ?, ?, 'Weekly allowance', ?)",
-      amount, today(), start,
-    );
-    return find('transactions', Number(lastInsertRowid), 'entry');
-  }
-
-  const allowanceReceived = (start) =>
-    one('SELECT * FROM transactions WHERE allowance_week BETWEEN ? AND ?', start, addDays(start, 6));
-
-  // ---------- Savings goals ----------
-
-  function listGoals() {
-    const rows = all(`
-      SELECT g.*, COALESCE(SUM(m.amount), 0) AS saved
-        FROM goals g LEFT JOIN goal_moves m ON m.goal_id = g.id
-       GROUP BY g.id ORDER BY g.id`);
-    return rows.map((goal) => {
-      const left = Math.max(0, goal.target - goal.saved);
-      let perWeek = null;
-      if (goal.deadline && left > 0 && goal.deadline >= today()) {
-        const weeks = Math.max(1, Math.ceil(daysBetween(today(), goal.deadline) / 7));
-        perWeek = Math.ceil(left / weeks);
-      }
-      return { ...goal, left, per_week: perWeek };
-    });
-  }
+  // ---------- Goals ----------
 
   function saveGoal(id, input) {
-    const values = [
-      text(input.name, 'Name'),
-      money(input.target, 'Target'),
-      input.deadline ? date(input.deadline, 'Target date') : null,
-    ];
+    const values = [text(input.name, 'name'), money(input.target, 'target'),
+      input.deadline ? date(input.deadline, 'deadline') : null, optionalMoney(input.plan, 'plan')];
     if (id == null) {
-      id = Number(run('INSERT INTO goals (name, target, deadline) VALUES (?, ?, ?)', ...values).lastInsertRowid);
-    } else {
-      find('goals', id, 'goal');
-      run('UPDATE goals SET name = ?, target = ?, deadline = ? WHERE id = ?', ...values, id);
+      const goal = insert('INSERT INTO goals (name, target, deadline, plan) VALUES (?, ?, ?, ?)', ...values);
+      const saved = optionalMoney(input.saved, 'saved');
+      if (saved) {
+        // Money saved before Montra: it arrives already protected, so spendable cash stays the same.
+        run('INSERT INTO goal_moves (goal_id, amount, date) VALUES (?, ?, ?)', goal, saved, addDays(today(), -400));
+        run('UPDATE settings SET opening_cash = opening_cash + ?', saved);
+      }
+      return;
     }
-    return listGoals().find((goal) => goal.id === id);
+    find('goals', id, 'goal');
+    run('UPDATE goals SET name = ?, target = ?, deadline = ?, plan = ? WHERE id = ?', ...values, id);
   }
-
   function deleteGoal(id) {
     find('goals', id, 'goal');
     run('DELETE FROM goals WHERE id = ?', id);
   }
-
   function moveGoalMoney(id, input) {
-    const goal = find('goals', id, 'goal');
-    const direction = oneOf(input.direction, ['in', 'out'], 'Direction');
+    find('goals', id, 'goal');
+    const direction = oneOf(input.direction, ['in', 'out'], 'direction');
     const amount = money(input.amount);
     if (direction === 'out') {
-      const saved = sum('SELECT SUM(amount) AS total FROM goal_moves WHERE goal_id = ?', id);
-      if (amount > saved) throw new InputError(`You can’t take out more than you have saved for ${goal.name}.`);
+      const saved = one('SELECT COALESCE(SUM(amount), 0) AS total FROM goal_moves WHERE goal_id = ?', id).total;
+      if (amount > saved) throw wrong('amount', 'That’s more than you have saved for this goal.');
     }
     run('INSERT INTO goal_moves (goal_id, amount, date) VALUES (?, ?, ?)', id, direction === 'in' ? amount : -amount, today());
-    return listGoals().find((row) => row.id === id);
   }
 
-  // ---------- Bills ----------
-
-  const listBills = () =>
-    all(`SELECT b.*, c.name AS category_name
-           FROM bills b LEFT JOIN categories c ON c.id = b.category_id
-          ORDER BY b.paid, b.due_date, b.id`)
-      .map((bill) => ({ ...bill, days_until: daysBetween(today(), bill.due_date) }));
+  // ---------- Bills, subscriptions and installments ----------
 
   function saveBill(id, input) {
-    const due = date(input.due_date, 'Due date');
-    const repeats = oneOf(input.repeats, ['never', 'weekly', 'monthly'], 'Repeats');
-    const name = text(input.name, 'Name');
-    const amount = money(input.amount);
+    const kind = oneOf(input.kind ?? 'bill', ['bill', 'subscription', 'installment'], 'kind');
+    const name = text(input.name, 'name');
+    const due = date(input.due_date, 'due_date');
     const category = categoryId(input.category_id);
-    let dueDay = Number(due.slice(8));
-    if (id == null) {
-      id = Number(
-        run('INSERT INTO bills (name, amount, due_date, due_day, repeats, category_id) VALUES (?, ?, ?, ?, ?, ?)',
-          name, amount, due, dueDay, repeats, category).lastInsertRowid,
-      );
+    let repeats = 'monthly';
+    let amount;
+    let total = null;
+    let fees = 0;
+    let payments = null;
+    if (kind === 'installment') {
+      fees = optionalMoney(input.fees, 'fees') ?? 0;
+      total = money(input.price, 'price') + fees;
+      payments = input.payments;
+      if (!Number.isInteger(payments) || payments < 2 || payments > 60) throw wrong('payments', 'Enter 2 to 60 payments.');
+      [amount] = splitPayments(total, payments);
+      money(amount, 'price');
     } else {
-      const old = find('bills', id, 'bill');
-      const rescheduled = old.due_date !== due || old.repeats !== repeats;
-      if (old.due_date === due) dueDay = old.due_day;
-      run('UPDATE bills SET name = ?, amount = ?, due_date = ?, due_day = ?, repeats = ?, category_id = ?, paid = ? WHERE id = ?',
-        name, amount, due, dueDay, repeats, category, rescheduled ? 0 : old.paid, id);
+      amount = money(input.amount);
+      repeats = oneOf(input.repeats, ['never', 'weekly', 'monthly'], 'repeats');
     }
-    return listBills().find((bill) => bill.id === id);
+    if (id == null) {
+      run(`INSERT INTO bills (name, amount, due_date, due_day, repeats, category_id, kind, total, fees, payments)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, name, amount, due, dayOf(due), repeats, category, kind, total, fees, payments);
+      return;
+    }
+    const old = find('bills', id, 'bill');
+    if (kind !== old.kind && [kind, old.kind].includes('installment')) throw wrong('kind', 'Add a new entry to change to or from an installment.');
+    if (kind === 'installment' && payments <= old.payments_made) throw wrong('payments', `You’ve already made ${old.payments_made} payments.`);
+    const rescheduled = old.due_date !== due || old.repeats !== repeats || (kind === 'installment' && payments !== old.payments);
+    run(`UPDATE bills SET name = ?, amount = ?, due_date = ?, due_day = ?, repeats = ?, category_id = ?, kind = ?,
+           total = ?, fees = ?, payments = ?, paid = ? WHERE id = ?`,
+      name, amount, due, old.due_date === due ? old.due_day : dayOf(due), repeats, category, kind,
+      total, fees, payments, rescheduled ? 0 : old.paid, id);
+    // Part payments already made follow the bill to its new date.
+    if (!old.paid && old.due_date !== due) {
+      run('UPDATE transactions SET bill_due = ? WHERE bill_id = ? AND bill_due = ?', due, id, old.due_date);
+    }
+    settleBill(id, due);
   }
-
   function deleteBill(id) {
     find('bills', id, 'bill');
-    run('DELETE FROM bills WHERE id = ?', id);
+    run('DELETE FROM bills WHERE id = ?', id); // its payments stay as expenses
   }
 
-  /** Records the expense, then moves a repeating bill to its next due date. */
+  const billState = () => ({ transactions: all('SELECT bill_id, bill_due, amount FROM transactions WHERE bill_id IS NOT NULL') });
+
   function payBill(id, input) {
     const bill = find('bills', id, 'bill');
-    if (bill.paid) throw new InputError('That bill is already paid.', 409);
+    if (bill.paid) throw new InputError('That is already fully paid.', 409);
     const amount = money(input.amount);
-    const paidOn = date(input.date);
-    inTransaction(db, () => {
-      run(`INSERT INTO transactions (type, amount, date, note, category_id, bill_id, bill_due)
-           VALUES ('expense', ?, ?, ?, ?, ?, ?)`,
-        amount, paidOn, bill.name, bill.category_id, bill.id, bill.due_date);
-      if (bill.repeats === 'never') run('UPDATE bills SET paid = 1 WHERE id = ?', id);
-      else run('UPDATE bills SET due_date = ? WHERE id = ?', nextDue(bill.due_date, bill.repeats, bill.due_day), id);
-    });
-    return listBills().find((row) => row.id === id);
+    if (amount > amountDue(bill) - paidTowards(billState(), bill)) throw wrong('amount', 'That’s more than what’s left to pay.');
+    run(`INSERT INTO transactions (type, amount, date, note, category_id, bill_id, bill_due) VALUES ('expense', ?, ?, ?, ?, ?, ?)`,
+      amount, date(input.date), bill.name, bill.category_id, bill.id, bill.due_date);
+    settleBill(id, bill.due_date);
   }
 
-  // ---------- The weekly picture ----------
+  /** Moves a bill forward once a due date is fully paid, or back if a payment was removed. */
+  function settleBill(id, due) {
+    const bill = id && one('SELECT * FROM bills WHERE id = ?', id);
+    if (!bill || !due) return;
+    const paid = paidTowards(billState(), bill, due);
+    if (due === bill.due_date && !bill.paid) {
+      if (paid < amountDue(bill)) return;
+      const made = bill.payments_made + 1;
+      const finished = bill.repeats === 'never' || (bill.kind === 'installment' && made >= bill.payments);
+      run('UPDATE bills SET paid = ?, payments_made = ?, due_date = ? WHERE id = ?',
+        finished ? 1 : 0, made, finished ? due : nextDate(due, bill.repeats, bill.due_day), id);
+      return;
+    }
+    const newer = one('SELECT 1 FROM transactions WHERE bill_id = ? AND bill_due > ?', id, due);
+    if (!newer && due <= bill.due_date && paid < amountDue(bill, Math.max(0, bill.payments_made - 1))) {
+      run('UPDATE bills SET paid = 0, due_date = ?, payments_made = MAX(0, payments_made - 1) WHERE id = ?', due, id);
+    }
+  }
 
-  function getWeek(anyDate) {
-    const settings = getSettings();
+  // ---------- Sample month and starting over ----------
+
+  function erase() {
+    for (const table of ['transactions', 'goal_moves', 'goals', 'bills', 'income', 'categories']) db.exec(`DELETE FROM ${table}`);
+    run("UPDATE settings SET opening_cash = 0, sample = 0, onboarded = 0, cycle_type = 'monthly', cycle_day = 1, preferences = '{}'");
+    for (const name of ['Food', 'Transport', 'Health', 'Fun', 'Other']) run('INSERT INTO categories (name) VALUES (?)', name);
+  }
+
+  /** The ₱35,000 example. Dates sit around today, so it always opens a few days after payday. */
+  function loadSample() {
+    if (one('SELECT 1 FROM transactions UNION ALL SELECT 1 FROM bills UNION ALL SELECT 1 FROM goals LIMIT 1')) {
+      throw new InputError('Erase your own records first. The sample month never replaces them.', 409);
+    }
+    erase();
     const now = today();
-    const currentStart = startOfWeek(now, settings.week_start);
-    const start = anyDate ? startOfWeek(date(anyDate), settings.week_start) : currentStart;
-    const end = addDays(start, 6);
-    const isCurrent = start === currentStart;
+    let payday = addDays(now, -4);
+    if (dayOf(payday) > 28) payday = `${payday.slice(0, 8)}28`;
+    const peso = (amount) => amount * 100;
+    const category = Object.fromEntries([
+      ['Necessities', 3000], ['Transportation', 3000], ['Vitamins', 2000], ['Weekend meals', 2000],
+      ['Additional food orders', 1000], ['Personal activities', 900],
+    ].map(([name, plan]) => {
+      run('DELETE FROM categories WHERE name = ?', name);
+      return [name, insert("INSERT INTO categories (name, plan, plan_every) VALUES (?, ?, 'month')", name, peso(plan))];
+    }));
+    run("DELETE FROM categories WHERE plan IS NULL");
+    const spend = (amount, on, note, categoryRef = null, bill = null, due = null) => run(
+      "INSERT INTO transactions (type, amount, date, note, category_id, bill_id, bill_due) VALUES ('expense', ?, ?, ?, ?, ?, ?)",
+      peso(amount), on, note, categoryRef, bill, due);
+    const addBill = (name, amount, due, kind = 'bill') => insert(
+      "INSERT INTO bills (name, amount, due_date, due_day, repeats, kind) VALUES (?, ?, ?, ?, 'monthly', ?)", name, peso(amount), due, dayOf(due), kind);
 
-    // This week can plan with an allowance that has not arrived yet.
-    // Any other week only counts the allowance that was actually recorded.
-    const received = allowanceReceived(start);
-    const allowance = received?.amount ?? (isCurrent ? settings.weekly_allowance ?? 0 : 0);
+    insert("INSERT INTO income (name, amount, repeats, next_date, pay_day) VALUES ('Salary', ?, 'monthly', ?, ?)", peso(35000), addMonths(payday, 1), dayOf(payday));
+    run("INSERT INTO transactions (type, amount, date, note) VALUES ('income', ?, ?, 'Salary')", peso(35000), payday);
 
-    const extraIncome = sum(
-      "SELECT SUM(amount) AS total FROM transactions WHERE type = 'income' AND allowance_week IS NULL AND date BETWEEN ? AND ?",
-      start, end);
-    const spent = sum(
-      "SELECT SUM(amount) AS total FROM transactions WHERE type = 'expense' AND date BETWEEN ? AND ?", start, end);
-    const saved = sum('SELECT SUM(amount) AS total FROM goal_moves WHERE date BETWEEN ? AND ?', start, end);
-    // Money already spoken for: unpaid bills due by the end of this week, overdue ones included.
-    const billsDue = isCurrent
-      ? sum('SELECT SUM(amount) AS total FROM bills WHERE paid = 0 AND due_date <= ?', end)
-      : 0;
+    const rentDue = addDays(payday, 1);
+    const rent = addBill('Rent', 7000, rentDue);
+    spend(7000, rentDue, 'Rent', null, rent, rentDue);
+    run('UPDATE bills SET due_date = ?, payments_made = 1 WHERE id = ?', nextDate(rentDue, 'monthly'), rent);
+    addBill('Electricity', 2000, addDays(now, 3));
+    addBill('Meal plan', 7500, addDays(now, 5));
+    addBill('Mobile load', 1800, addDays(now, 9));
+    addBill('Netflix', 800, addDays(now, 14), 'subscription');
 
-    const left = allowance + extraIncome - spent - saved - billsDue;
-    const daysLeft = isCurrent ? daysBetween(now, end) + 1 : 0;
+    // Last month's food orders and rides, so the assistant has habits to look at.
+    const orders = [[27, 265], [24, 240], [20, 310], [17, 255], [13, 270], [10, 245], [6, 265]];
+    for (const [ago, amount] of orders) spend(amount, addDays(payday, -ago), 'Food delivery', category['Additional food orders']);
+    for (let i = 0; i < 11; i++) spend(240, addDays(payday, -(2 + i * 2)), 'Ride home', category.Transportation);
 
-    const categories = all(
-      `SELECT c.id, c.name, c.weekly_limit, COALESCE(SUM(t.amount), 0) AS spent
-         FROM categories c
-         LEFT JOIN transactions t
-           ON t.category_id = c.id AND t.type = 'expense' AND t.date BETWEEN ? AND ?
-        GROUP BY c.id ORDER BY c.id`, start, end);
-    const uncategorised = spent - categories.reduce((total, c) => total + c.spent, 0);
-
-    const perDay = new Map(
-      all("SELECT date, SUM(amount) AS total FROM transactions WHERE type = 'expense' AND date BETWEEN ? AND ? GROUP BY date", start, end)
-        .map((row) => [row.date, row.total]));
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const day = addDays(start, i);
-      return { date: day, spent: perDay.get(day) ?? 0 };
-    });
-
-    const onHand =
-      sum("SELECT SUM(CASE type WHEN 'income' THEN amount ELSE -amount END) AS total FROM transactions") -
-      sum('SELECT SUM(amount) AS total FROM goal_moves');
-
-    return {
-      today: now, start, end, is_current: isCurrent, previous: addDays(start, -7), next: addDays(start, 7),
-      allowance_set: settings.weekly_allowance != null, allowance_received: Boolean(received),
-      allowance, extra_income: extraIncome, spent, saved, bills_due: billsDue,
-      left, days_left: daysLeft, per_day: left > 0 && daysLeft ? Math.floor(left / daysLeft) : 0,
-      on_hand: onHand, categories, uncategorised, days,
+    const goal = (name, target, deadline, plan, saved) => {
+      const id = insert('INSERT INTO goals (name, target, deadline, plan) VALUES (?, ?, ?, ?)', name, peso(target), deadline, peso(plan));
+      run('INSERT INTO goal_moves (goal_id, amount, date) VALUES (?, ?, ?)', id, peso(saved), addDays(payday, -40));
+      return peso(saved);
     };
+    const earlier = goal('Emergency fund', 60000, addMonths(now, 11), 2500, 18000) + goal('Siargao trip', 15000, addMonths(now, 7), 1500, 4500);
+    const history = orders.reduce((total, [, amount]) => total + peso(amount), 0) + 11 * peso(240);
+    run("UPDATE settings SET cycle_type = 'monthly', cycle_day = ?, opening_cash = ?, onboarded = 1, sample = 1, preferences = ?",
+      dayOf(payday), earlier + history, JSON.stringify({
+        meals: 'Weekday lunches and dinners', commute_name: 'Shuttle', commute_fare: peso(60), commute_minutes: 55, ride_minutes: 35, late_trips: 5,
+      }));
   }
 
-  return {
-    getSettings, updateSettings, listCategories, saveCategory, deleteCategory,
-    listTransactions, saveTransaction, deleteTransaction, receiveAllowance,
-    listGoals, saveGoal, deleteGoal, moveGoalMoney,
-    listBills, saveBill, deleteBill, payBill, getWeek,
+  const changes = {
+    saveSettings, saveCategory, deleteCategory, savePlans, saveIncome, deleteIncome, receiveIncome,
+    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveBill, deleteBill, payBill, erase, loadSample,
   };
+  return { getState: () => ({ state: getState() }), undo, ...Object.fromEntries(Object.entries(changes).map(([name, fn]) => [name, change(fn)])) };
 }

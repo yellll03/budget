@@ -1,7 +1,7 @@
 {
-  "name": "baon-budget-tracker",
-  "version": "3.0.0",
-  "description": "A weekly-allowance budget tracker for students, in Philippine pesos",
+  "name": "montra",
+  "version": "4.0.0",
+  "description": "A personal finance companion that shows what you can safely spend",
   "type": "module",
   "private": true,
   "engines": { "node": ">=22.13" },
