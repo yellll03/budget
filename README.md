@@ -40,6 +40,9 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `src/app.js` | Matches each web address to an action |
 | `src/accounts.js` | Accounts, passwords and sign-in sessions |
 | `src/firebase.js` | Checks Google sign-ins and sends reset emails |
+| `src/cloud.js` | Keeps records in Firestore |
+| `src/google.js` | Signs the server in to Google with its key |
+| `src/reminders.js`, `public/reminders.js`, `public/firebase-messaging-sw.js` | Decides, sends and shows reminders |
 | `src/limiter.js` | Slows down password guessing |
 | `src/budget.js` | Checks and saves changes, and undo |
 | `src/db.js` | The database tables, and the upgrades from earlier versions |
@@ -94,6 +97,33 @@ Accounts and records stay in Montra. Firebase only confirms who someone is with 
 4. Under **Authentication, Templates, Password reset**, customize the action URL to the address of Montra, such as `https://your-app.up.railway.app/`. Without this step the link opens a Firebase page that cannot change a Montra password.
 5. Set `FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` on the server.
 
+## Records in Firestore, and reminders
+
+Without these settings, records stay in files and there are no reminders. To turn them on, do the steps above first, then:
+
+1. In the Firebase console, create a **Firestore** database.
+2. Under **Project settings, Service accounts**, choose **Generate new private key**. Paste the whole file into `FIREBASE_SERVICE_ACCOUNT` on the server, then delete the file. This one is a secret: anyone who has it can read and change every record. Never put it in GitHub or a chat.
+3. For reminders, set `FIREBASE_APP_ID` (Project settings, General) and `FIREBASE_VAPID_KEY` (Project settings, Cloud Messaging, Web Push certificates).
+
+Only Montra's server talks to Firestore, so the database rules can refuse everyone else:
+
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} {
+          allow read, write: if false;
+        }
+      }
+    }
+
+Good to know:
+
+- Usernames, passwords, sessions and reminder devices stay in `accounts.db`, so the volume is still needed. Back it up: it also says whose records are whose.
+- Records already in a file move to Firestore the first time their owner opens Montra. The file stays as `users/<id>.db.moved-to-firestore`.
+- Once records are in Firestore, the app refuses to start without `FIREBASE_SERVICE_ACCOUNT`.
+- Undo covers the latest change, until the server restarts.
+- Reminders go out once a day from 8 am: bills due tomorrow and today, overdue bills (the day after, then weekly) and paydays. Each person turns them on per device in Profile. On an iPhone, Montra has to be added to the Home Screen first.
+
 ## Settings
 
 Set these environment variables if you need them:
@@ -102,6 +132,8 @@ Set these environment variables if you need them:
 - `DATA_DIR`: keep the data somewhere else
 - `INVITE_ONLY`: set to `true` to ask for an invite code at sign-up (off by default)
 - `FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID`: turn on Google sign-in and password reset emails
+- `FIREBASE_SERVICE_ACCOUNT` (secret): keeps records in Firestore
+- `FIREBASE_APP_ID` and `FIREBASE_VAPID_KEY`: turn on reminders
 - `SIGNUP_CODE`: the invite code, used only when `INVITE_ONLY` is `true`
 - `TIME_ZONE`: decides when a new day starts (default `Asia/Manila`)
 

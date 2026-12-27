@@ -1,15 +1,17 @@
 // Accounts, passwords and sign-in sessions.
 //
-// accounts.db holds usernames and sessions. Each person's budget is a separate
-// file, users/<id>.db, so one person's queries can never reach another's data.
+// accounts.db holds usernames, sessions and the devices that get reminders. Each person's budget is
+// kept apart, so one person's queries can never reach another's data: in Firestore when that is set
+// up (cloud.js), or else in a separate file, users/<id>.db.
 
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { emailProblem, passwordProblem, usernameProblem } from '../public/rules.js';
 import { createBudget, InputError } from './budget.js';
+import { MOVED } from './cloud.js';
 import { openDatabase } from './db.js';
 
 export const SESSION_DAYS = 30; // with "Keep me signed in"
@@ -46,7 +48,8 @@ const typed = (value, max = 200) => (typeof value === 'string' ? value.slice(0, 
 // Only a hash of the session token is stored, so a leaked database cannot be used to sign in.
 const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 
-export function openAccounts(dataDir, today) {
+/** cloud is what createCloud() returns, or null to keep records in files. */
+export function openAccounts(dataDir, today, cloud = null) {
   mkdirSync(join(dataDir, 'users'), { recursive: true });
   const db = new DatabaseSync(join(dataDir, 'accounts.db'));
   db.exec(`
@@ -56,25 +59,38 @@ export function openAccounts(dataDir, today) {
       username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
       password_hash TEXT NOT NULL,
       email         TEXT, -- empty only for accounts made before version 3
-      google_id     TEXT  -- set once someone has signed in with Google
+      google_id     TEXT, -- set once someone has signed in with Google
+      cloud_key     TEXT, -- where this person's records are in Firestore; random, so it can't be guessed or reused
+      reminded_on   TEXT  -- the last day reminders were looked at
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
     );
+    -- Tied to the session, so signing out also stops the reminders on that device.
+    CREATE TABLE IF NOT EXISTS devices (
+      token      TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE
+    );
   `);
   // Version 2 had no email column. Add it without touching the accounts already there.
   const columns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
   if (!columns.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
   if (!columns.includes('google_id')) db.exec('ALTER TABLE users ADD COLUMN google_id TEXT');
+  for (const name of ['cloud_key', 'reminded_on']) if (!columns.includes(name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} TEXT`);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_id)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email COLLATE NOCASE)');
 
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
 
-  // ---------- Budget files ----------
+  if (!cloud && get('SELECT 1 FROM users WHERE cloud_key IS NOT NULL')) {
+    db.close();
+    throw new Error('These accounts keep their records in Firestore. Set FIREBASE_SERVICE_ACCOUNT, or people would see empty budgets.');
+  }
+
+  // ---------- Budgets ----------
 
   const open = new Map(); // user id -> { database, budget }, least recently used first
   const budgetFile = (userId) => join(dataDir, 'users', `${userId}.db`);
@@ -96,6 +112,24 @@ export function openAccounts(dataDir, today) {
     return entry.budget;
   }
 
+  /** Runs work(budget) on one person's records, and finishes once anything it changed is saved. */
+  async function withBudget(userId, work) {
+    if (!cloud) return work(budgetFor(userId));
+    return cloud.use(cloudKey(userId), budgetFile(userId), work);
+  }
+  function cloudKey(userId) {
+    const user = get('SELECT cloud_key FROM users WHERE id = ?', userId);
+    if (!user) throw new InputError('Sign in to continue.', 401); // deleted a moment ago
+    if (user.cloud_key) return user.cloud_key;
+    const key = randomUUID();
+    run('UPDATE users SET cloud_key = ? WHERE id = ?', key, userId);
+    return key;
+  }
+  /** Sets up a new person's records. If that fails, the account still works and they are set up when it opens. */
+  async function prepare(userId, work = () => {}) {
+    try { await withBudget(userId, work); } catch (error) { console.error('New records were not set up yet.', error.message); }
+  }
+
   // ---------- Sessions ----------
 
   function startSession(userId, remember = true) {
@@ -111,6 +145,23 @@ export function openAccounts(dataDir, today) {
       WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash(token), Date.now()) : undefined;
 
   const signOut = (token) => { if (token) run('DELETE FROM sessions WHERE token_hash = ?', tokenHash(token)); };
+
+  // ---------- Devices that get reminders ----------
+
+  const isDevice = (token) => typeof token === 'string' && /^[\w:-]{20,1000}$/.test(token);
+  function addDevice(session, token) {
+    if (!isDevice(token)) throw new InputError('Reminders could not be turned on. Try again.');
+    const hashed = tokenHash(session);
+    run('INSERT INTO devices VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET token_hash = excluded.token_hash', token, hashed);
+    run('DELETE FROM devices WHERE token_hash = ? AND token <> ?', hashed, token); // a browser has one token at a time
+  }
+  const removeDevice = (token) => { if (isDevice(token)) run('DELETE FROM devices WHERE token = ?', token); };
+  const removeOwnDevice = (session) => run('DELETE FROM devices WHERE token_hash = ?', tokenHash(session));
+  const devicesOf = (userId) => db.prepare('SELECT d.token FROM devices d JOIN sessions s ON s.token_hash = d.token_hash WHERE s.user_id = ? AND s.expires_at > ?')
+    .all(userId, Date.now()).map((row) => row.token);
+  const peopleToRemind = (day) => db.prepare(`SELECT DISTINCT u.id FROM users u JOIN sessions s ON s.user_id = u.id JOIN devices d ON d.token_hash = s.token_hash
+      WHERE s.expires_at > ? AND u.reminded_on IS NOT ?`).all(Date.now(), day).map((row) => row.id);
+  const markReminded = (userId, day) => run('UPDATE users SET reminded_on = ? WHERE id = ?', day, userId);
 
   // ---------- Accounts ----------
 
@@ -147,7 +198,7 @@ export function openAccounts(dataDir, today) {
     // Version 1 had no accounts. Give its data to the first account made on the same computer.
     const oldFile = join(dataDir, 'budget.db');
     if (first && existsSync(oldFile)) renameSync(oldFile, budgetFile(id));
-    budgetFor(id); // creates this person's own budget file straight away
+    await prepare(id);
     return startSession(id);
   }
 
@@ -181,8 +232,7 @@ export function openAccounts(dataDir, today) {
     const again = get('SELECT id FROM users WHERE google_id = ? OR email = ? COLLATE NOCASE', uid, email);
     if (again) throw new InputError('Google sign-in did not finish. Try again.', 409);
     const id = Number(run('INSERT INTO users (username, email, password_hash, google_id) VALUES (?, ?, ?, ?)', usernameFrom(email), email, passwordHash, uid).lastInsertRowid);
-    const budget = budgetFor(id);
-    if (name.trim()) budget.saveSettings({ display_name: name.trim().slice(0, 40) });
+    await prepare(id, (budget) => { if (name.trim()) budget.saveSettings({ display_name: name.trim().slice(0, 40) }); });
     return startSession(id);
   }
 
@@ -245,15 +295,17 @@ export function openAccounts(dataDir, today) {
 
   async function deleteAccount(userId, input) {
     await confirmPassword(userId, input.password);
+    if (cloud) await cloud.remove(cloudKey(userId), budgetFile(userId)); // if this fails, the account stays
     run('DELETE FROM users WHERE id = ?', userId);
     closeBudget(userId);
-    for (const ending of ['', '.before-montra', '.before-accounts', '.before-cards']) rmSync(budgetFile(userId) + ending, { force: true });
+    for (const ending of ['', MOVED, '.before-montra', '.before-accounts', '.before-cards']) rmSync(budgetFile(userId) + ending, { force: true });
   }
 
   function close() {
     for (const id of [...open.keys()]) closeBudget(id);
+    cloud?.close();
     db.close();
   }
 
-  return { budgetFor, userForToken, usernameTaken, hasEmail, checkSignUp, createAccount, signIn, signInWithGoogle, checkReset, resetPassword, signOut, changeEmail, changePassword, deleteAccount, close };
+  return { withBudget, addDevice, removeDevice, removeOwnDevice, devicesOf, peopleToRemind, markReminded, userForToken, usernameTaken, hasEmail, checkSignUp, createAccount, signIn, signInWithGoogle, checkReset, resetPassword, signOut, changeEmail, changePassword, deleteAccount, close };
 }

@@ -6,3 +6,7 @@ export function todayIn(timeZone, now = new Date()) {
   const get = (type) => parts.find((part) => part.type === type).value;
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
+
+/** The hour there right now, from 0 to 23. */
+export const hourIn = (timeZone, now = new Date()) =>
+  Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(now));

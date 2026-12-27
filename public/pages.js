@@ -8,6 +8,7 @@ import { amountDue, paidTowards } from './money.js';
 import { Chat, ForYou, WhatICanUse } from './chat.js';
 import { NetSavings, accountName } from './accounts-page.js';
 import { GOAL_TYPES } from './choices.js';
+import { reminderStatus, turnOff, turnOn } from './reminders.js';
 import { JarLink, dropCoin } from './jar.js';
 
 export const cycleName = { weekly: 'This week', semimonthly: 'This half-month', monthly: 'This month', irregular: 'This period', custom: 'This period' };
@@ -341,6 +342,24 @@ export const Assistant = ({ app }) => html`<div class="assistant-page"><${Chat} 
 
 // ---------- Profile ----------
 
+/** One switch for this browser. Not shown when the server can't send reminders. */
+function Reminders({ app }) {
+  const [status, setStatus] = useState(() => reminderStatus(app.session));
+  const [busy, setBusy] = useState(false);
+  if (status === 'hidden') return null;
+  const text = { on: 'On for this device', off: 'Bills due, overdue bills and paydays', blocked: 'Blocked in your browser’s site settings',
+    install: 'Add Montra to your Home Screen first, then open it there', unsupported: 'This browser can’t show notifications' }[status];
+  const flip = async () => {
+    setBusy(true);
+    try {
+      if (status === 'on') { await turnOff(); app.say('Reminders are off'); } else if (await turnOn(app.session)) app.say('Reminders are on');
+    } catch (error) { app.say(error.message); }
+    setStatus(reminderStatus(app.session)); setBusy(false);
+  };
+  return html`<li class="row"><span class="grow"><strong>Reminders</strong><small>${text}</small></span>
+    ${['on', 'off'].includes(status) && html`<button type="button" class="link" disabled=${busy} aria-label=${status === 'on' ? 'Turn off reminders' : 'Turn on reminders'} onClick=${flip}>${busy ? 'Wait…' : status === 'on' ? 'Turn Off' : 'Turn On'}</button>`}</li>`;
+}
+
 export function Profile({ app }) {
   const { state, session } = app;
   const { settings } = state;
@@ -358,6 +377,7 @@ export function Profile({ app }) {
       ${app.view.accounts.length ? setting('Accounts', `${app.view.accounts.length} added, ${money(app.view.cash)} to use`, 'Manage', () => app.go('accounts'))
         : setting('Current balance', money(app.view.cash), 'Update', () => app.open('cash'))}
       ${setting('Lifestyle', settings.preferences.meals || settings.preferences.commute_name || 'Meals and commute', 'Edit', () => app.open('lifestyle'))}
+      <${Reminders} app=${app} />
     </ul><//>
     <${Section} title="Data"><ul class="rows">
       ${settings.sample ? setting('Sample data', 'Currently shown', 'Clear', () => app.open('erase')) : setting('Records', 'Transactions, bills, goals and budgets', 'Delete', () => app.open('erase'))}
