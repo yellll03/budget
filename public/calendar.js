@@ -1,6 +1,6 @@
 // The Calendar page: a month of bills, paydays and goals, with notes that can be pinned to a day.
 import { html, useMemo, useRef, useState } from './react.js';
-import { Badge, Icon, Section } from './ui.js';
+import { Badge, Icon } from './ui.js';
 import { fullDate, longDate, money, shortDate } from './format.js';
 import { addDays, addMonths, dayOf, daysBetween } from './dates.js';
 import { calendarDays, monthGrid } from './calendar-data.js';
@@ -116,18 +116,4 @@ export function Calendar({ app }) {
           : html`<p class="hint">Write anything you want to remember. Notes without a date stay here.</p>`}
       </section>
     </div></div>`;
-}
-
-/** Seven days at a glance on Home. */
-export function WeekStrip({ app }) {
-  const { state } = app;
-  const dates = Array.from({ length: 7 }, (_, i) => addDays(state.today, i));
-  const days = calendarDays(state, dates[0], dates[6]);
-  return html`<${Section} title="Next 7 Days" class="week" action=${html`<button type="button" class="link" onClick=${() => { app.setDay(null); app.go('calendar'); }}>Open calendar</button>`}>
-    <div class="strip">${dates.map((date, i) => {
-      const chips = chipsFor(days.get(date)).filter(([tone]) => !tone.includes('done'));
-      return html`<button type="button" key=${date} class=${i === 0 ? 'today' : ''} onClick=${() => { app.setDay(date); app.go('calendar'); }}>
-        <small>${i === 0 ? 'Today' : NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]}</small><strong><span class="sr">${shortDate(date)}</span><span aria-hidden="true">${dayOf(date)}</span></strong>
-        <span class="chips">${chips.slice(0, 2).map(([tone, label], n) => html`<span class=${`chip ${tone}`} key=${n}>${label}</span>`)}${chips.length > 2 && html`<span class="more">${chips.length - 2} more</span>`}</span></button>`;
-    })}</div><//>`;
 }

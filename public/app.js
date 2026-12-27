@@ -1,9 +1,9 @@
 // The app frame: loads the records, moves between pages, saves changes and offers undo.
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
-import { Icon, api } from './ui.js';
+import { Badge, Icon, api } from './ui.js';
 import { Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome } from './account.js';
-import { Assistant, Budget, Goals, Home, Profile, Summary } from './pages.js';
+import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Chat } from './chat.js';
 import { Calendar } from './calendar.js';
 import { OpenSheet } from './sheets.js';
@@ -157,12 +157,12 @@ function App() {
     <main id="main">
       <div class=${`page-head ${page}`}>
         <div class="head-inner">
+          ${page !== 'home' && html`<${Badge} icon=${page === 'profile' ? 'user' : page} />`}
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1><p>${heads[page].text}</p></div>
           <div class="buttons">
             ${roomy && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="20" />Assistant</button>`}
-            ${(page === 'budget' || (page === 'home' && !empty)) && html`<button type="button" class="gold add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div>
+            ${page === 'budget' && html`<button type="button" class="gold add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div>
         </div>
-        ${page === 'home' && !empty && html`<${Summary} app=${app} />`}
         ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
       </div>
       <div class="content">

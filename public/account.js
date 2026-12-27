@@ -102,7 +102,7 @@ function Review({ state, data, edit }) {
   return html`<ul class="rows review">${lines.map(([label, value, step]) => html`<li class="row" key=${label}><span class="grow"><strong>${label}</strong><small>${value}</small></span>
       <button type="button" class="link" aria-label=${`Edit ${label.toLowerCase()}`} onClick=${() => edit(step)}>${value === 'Not added' ? 'Add' : 'Edit'}</button></li>`)}</ul>
     ${data.cash && html`<section class="how"><h2>${view.safe < 0 ? `Your plan is short until ${shortDate(view.until)}` : `Until ${shortDate(view.until)}`}</h2><${Statement} rows=${[
-      ['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ['safe', view.safe < 0 ? 'Short by' : 'Safe to spend', Math.abs(view.safe)]]} />
+      ['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ['safe', view.safe < 0 ? 'Short by' : 'You can spend', Math.abs(view.safe)]]} />
       ${view.safe < 0 && html`<p>You can still finish. Lower the savings contribution or check the bill amounts to close the gap.</p>`}</section>`}`;
 }
 

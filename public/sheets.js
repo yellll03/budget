@@ -1,7 +1,7 @@
 // Every form that opens over a page: adding, editing and paying.
 import { html, useState } from './react.js';
-import { Facts, Form, Sheet } from './ui.js';
-import { fullDate, money, parseMoney, shortDate } from './format.js';
+import { Badge, Facts, Form, Icon, Sheet, Statement } from './ui.js';
+import { dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween } from './dates.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
@@ -207,7 +207,44 @@ const Note = ({ app, note = {} }) => html`<${Form} initial=${{ color: 'gold', ..
   onSubmit=${async (v) => { await app.act(note.id ? 'Note saved' : v.date ? `Pinned to ${shortDate(v.date)}` : 'Note saved', note.id ? 'PUT' : 'POST', `notes${note.id ? `/${note.id}` : ''}`, { done: Boolean(note.done), ...v }); if (v.date && app.page === 'calendar') app.setDay(v.date); }}
   remove=${note.id && { what: 'Note', question: `Delete “${note.title}”?`, run: () => app.act('Note deleted', 'DELETE', `notes/${note.id}`) }} />`;
 
+// ---------- Opened by the shortcuts on Home ----------
+
+const Pick = ({ items }) => html`<ul class="rows">${items.map(([key, name, text, amount, run]) => html`<li key=${key}><button type="button" class="row" onClick=${run}><${Badge} name=${name} />
+  <span class="grow"><strong>${name}</strong><small>${text}</small></span><span class="num">${amount}</span><${Icon} name="next" size="16" /></button></li>`)}</ul>`;
+
+const ChooseBill = ({ app }) => html`<p class="lead">Which bill did you pay?</p>
+  <${Pick} items=${app.state.bills.filter((b) => !b.paid).sort((a, b) => (a.due_date < b.due_date ? -1 : 1)).map((b) => [b.id, b.name,
+    dueIn(daysBetween(app.state.today, b.due_date), b.due_date), money(amountDue(b) - paidTowards(app.state, b)), () => app.open('pay', { bill: b })])} />`;
+const ChooseGoal = ({ app }) => html`<p class="lead">Which goal is this for?</p>
+  <${Pick} items=${app.view.goals.filter((g) => g.left > 0).map((g) => [g.id, g.name, `${money(g.saved)} of ${money(g.target)}`, '', () => app.open('move', { goal: g, direction: 'in' })])} />`;
+
+const Working = ({ app }) => {
+  const { view } = app;
+  const short = view.safe < 0;
+  return html`<p class="lead">Money for your bills and savings until ${shortDate(view.until)} is set aside first. What is left is yours to use.</p>
+    <${Statement} rows=${[['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ['safe', short ? 'Short by' : 'You can spend', Math.abs(view.safe)]]} />
+    ${!short && html`<p class="hint">Spread over ${view.days} ${view.days === 1 ? 'day' : 'days'}, that is ${money(Math.floor(view.per_day / 100) * 100)} a day.</p>`}`;
+};
+
+/** Type a price to see what buying it today would leave. Nothing is saved until it's added. */
+function Afford({ app }) {
+  const { view } = app;
+  const [price, setPrice] = useState('');
+  const amount = parseMoney(price) || 0;
+  const left = view.safe - amount;
+  const verdict = !amount ? null : left >= 0 ? ['yes', 'Yes, you can buy it', html`You would have <strong class="num">${money(left)}</strong> left, or <strong class="num">${money(Math.floor(left / view.days / 100) * 100)}</strong> a day until ${shortDate(view.until)}.`]
+    : amount <= view.cash ? ['wait', 'Better to wait', html`You have the cash, but <strong class="num">${money(Math.min(amount, -left))}</strong> of it is for your bills and savings.`]
+      : ['no', 'Not right now', html`It costs <strong class="num">${money(amount - Math.max(0, view.cash))}</strong> more than your balance.`];
+  return html`<form onSubmit=${(e) => { e.preventDefault(); if (amount) app.open('transaction', { draft: { type: 'expense', amount } }); }}>
+    <div class="field"><label for="price">How much is it?</label><span class="with-symbol big"><span aria-hidden="true">${symbol()}</span>
+      <input id="price" inputMode="decimal" autoComplete="off" placeholder="0" value=${price} onChange=${(e) => setPrice(e.target.value.replace(/[^\d.,]/g, ''))} /></span></div>
+    <div aria-live="polite">${verdict ? html`<div class=${`verdict ${verdict[0]}`}><strong><${Icon} name=${verdict[0] === 'yes' ? 'check' : 'alert'} size="20" />${verdict[1]}</strong><p>${verdict[2]}</p></div>` : html`<p class="hint">You can spend ${money(Math.max(0, view.safe))} until ${shortDate(view.until)}.</p>`}</div>
+    ${amount > 0 && html`<div class="buttons"><button class="primary">Add as Expense</button></div>`}</form>`;
+}
+
 const SHEETS = {
+  'choose-bill': [() => 'Pay a Bill', ChooseBill], 'choose-goal': [() => 'Save Money', ChooseGoal],
+  working: [() => 'How This Is Calculated', Working], afford: [() => 'Can I Buy It?', Afford],
   note: [(p) => (p.note?.id ? 'Edit Note' : 'New Note'), Note],
   transaction: [(p) => (p.draft?.id ? 'Edit Transaction' : 'Add Transaction'), Transaction],
   bill: [(p) => (p.bill?.id ? `Edit ${p.bill.name}` : p.bill?.kind === 'installment' ? 'Add Installment' : 'Add Bill'), Bill],

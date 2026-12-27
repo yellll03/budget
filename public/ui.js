@@ -33,8 +33,6 @@ export async function api(method, path, body) {
 export const Icon = ({ name, size = 22 }) => html`
   <svg class="icon" viewBox="0 0 256 256" width=${size} height=${size} fill="currentColor" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
 
-export const Amount = ({ value }) => html`<span class="num">${money(value)}</span>`;
-
 export const Meter = ({ value, max, label, tone }) => {
   const percent = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
   return html`<div class=${`meter ${tone ?? ''}`} role="progressbar" aria-label=${label} aria-valuenow=${Math.round(percent)} aria-valuemin="0" aria-valuemax="100"><i style=${{ width: `${percent}%` }} /></div>`;
