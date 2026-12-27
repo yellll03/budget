@@ -85,4 +85,4 @@ Set these environment variables if you need them:
 - `SIGNUP_CODE`: the invite code, used only when `INVITE_ONLY` is `true`
 - `TIME_ZONE`: decides when a new day starts (default `Asia/Manila`)
 
-The Manrope font is included under the SIL Open Font License (`public/fonts/OFL.txt`). React and htm are in `public/vendor/`.
+Icons are from Phosphor (MIT License). The Manrope font is included under the SIL Open Font License (`public/fonts/OFL.txt`). React and htm are in `public/vendor/`.

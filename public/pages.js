@@ -107,10 +107,16 @@ function Start({ app }) {
     ['goals', 'teal', 'Create a savings goal', 'Emergency fund, travel, education and more', () => app.open('goal')],
     ['pin', 'sky', 'Pin a note to your calendar', 'A plan, a reminder or something to look forward to', () => app.open('note', { note: { date: app.state.today } })],
   ];
-  return html`<div class="start"><h2>Get Started</h2>
+  return html`<div class="first"><div class="start"><h2>Get Started</h2>
     <p class="lead">Add a few details and Montra will calculate how much you can safely spend.</p>
     <ol>${todo.map(([icon, tone, title, text, open]) => html`<li key=${title}><button type="button" onClick=${open}><${Badge} icon=${icon} tone=${tone} /><span class="grow"><strong>${title}</strong><small>${text}</small></span><${Icon} name="next" size="18" /></button></li>`)}</ol>
-    <div class="buttons"><button type="button" class="primary" onClick=${() => app.guided()}>Start Guided Setup</button></div></div>`;
+    <div class="buttons"><button type="button" class="primary" onClick=${() => app.guided()}>Start Guided Setup</button></div></div>
+    <section class="how" aria-labelledby="how"><h2 id="how">How It Works</h2><p>An example with sample amounts</p>
+      <dl><div><dt><i class="has" aria-hidden="true" />Money you have</dt><dd class="num">${money(1000000)}</dd></div>
+        <div><dt><i class="bills" aria-hidden="true" />Upcoming bills</dt><dd class="num">−${money(400000)}</dd></div>
+        <div><dt><i class="savings" aria-hidden="true" />Savings</dt><dd class="num">−${money(150000)}</dd></div>
+        <div class="total"><dt><i class="safe" aria-hidden="true" />Safe to spend</dt><dd class="num">${money(450000)}</dd></div></dl>
+      <p>Bills and savings are set aside first, so what is left is yours to use.</p></section></div>`;
 }
 
 export function Home({ app }) {
@@ -166,8 +172,7 @@ function Plan({ app }) {
   return html`
     ${planned + actual > 0 && html`<section class="overview" aria-label="Budget summary">
       <${Donut} parts=${parts} active=${active}><small>${shown.name}</small><strong class="num">${money(shown.value)}</strong><small>${shown.value ? `${Math.round((shown.actual / shown.value) * 100)}% ${shown.word}` : 'No budget'}</small><//>
-      <div class="overview-list"><p class="hint">${shortDate(view.cycle.start)} to ${shortDate(view.cycle.end)}</p>
-        ${parts.map((x) => html`<button type="button" key=${x.id} aria-pressed=${active === x.id} onClick=${() => setActive(active === x.id ? null : x.id)} onMouseEnter=${() => setActive(x.id)} onMouseLeave=${() => setActive(null)}>
+      <div class="overview-list">${parts.map((x) => html`<button type="button" key=${x.id} aria-pressed=${active === x.id} onClick=${() => setActive(active === x.id ? null : x.id)} onMouseEnter=${() => setActive(x.id)} onMouseLeave=${() => setActive(null)}>
           <span class="line"><i class=${x.id} aria-hidden="true" /><span class="grow">${x.name}</span><span class="num"><strong>${money(x.actual)}</strong> of ${money(x.value)}</span></span>
           <${Meter} value=${x.actual} max=${x.value} label=${`${x.name} ${x.word}`} tone=${x.actual > x.value ? 'over' : x.id} /></button>`)}
         ${view.unplanned < 0 && html`<p class="hint">Category budgets exceed your safe-to-spend amount by ${money(-view.unplanned)}.</p>`}

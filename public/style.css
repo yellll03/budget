@@ -8,6 +8,9 @@
   color-scheme: light;
   --night: #0e3a42; --night-2: #154b55; --on-night: #d5e6e7;
   --teal: #17606b; --teal-soft: #e1f0f0; --teal-mid: #69adb0;
+  /* Chart colors: checked for color blindness and contrast. The -dark set is for the night panels. */
+  --chart-bills: #9c2a4b; --chart-spend: #b98500; --chart-save: #0a7ea4;
+  --chart-bills-dark: #d65078; --chart-save-dark: #2a93b8; --chart-safe-dark: #c4951a;
   --gold: #eab839; --gold-soft: #fcf1d0; --gold-ink: #6e4f00;
   --burgundy: #7b2038; --deep: #64182c; --tint: #f8e9ec;
   --sky: #1f5f8b; --sky-soft: #e2eef7;
@@ -52,8 +55,8 @@ button:hover { background: var(--surface); }
 button.primary { background: var(--burgundy); border-color: var(--burgundy); color: var(--white); }
 button.primary:hover { background: var(--deep); }
 button:disabled { opacity: .55; cursor: default; }
-button.small { min-height: 40px; padding: 6px 14px; font-size: .9375rem; }
-button.link { border: 0; background: none; color: var(--burgundy); padding: 6px 0; min-height: 32px; text-align: left; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+button.small { min-height: 44px; padding: 6px 14px; font-size: .9375rem; }
+button.link { border: 0; background: none; color: var(--burgundy); padding: 6px 0; min-width: 44px; min-height: 44px; text-align: left; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
 button.link:hover { text-decoration-color: currentColor; }
 button.plain { border: 0; background: none; padding: 0; text-align: left; font-weight: 400; min-height: 44px; }
 .icon-button { display: grid; place-items: center; width: 44px; padding: 0; flex: none; }
@@ -79,21 +82,19 @@ button.plain { border: 0; background: none; padding: 0; text-align: left; font-w
 .me span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .me i { font-style: normal; font-weight: 600; width: 32px; height: 32px; border-radius: 50%; background: var(--teal-soft); color: var(--teal); display: grid; place-items: center; flex: none; }
 .dock { display: none; }
-main#main { padding: 28px var(--gutter) 64px; width: 100%; max-width: 1160px; margin-inline: auto; }
-.page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 20px; min-height: 48px; }
-.page-head p { color: var(--muted); font-size: .9375rem; }
+main#main { width: 100%; }
+.content, .head-inner, .page-head .sample { width: 100%; max-width: calc(1160px + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
+.content { padding-block: 24px 64px; }
 .panel-toggle, .add { display: inline-flex; align-items: center; gap: 8px; }
 .panel-toggle { border-color: var(--line); }
 .panel-toggle[aria-pressed=true] { background: var(--tint); border-color: var(--burgundy); color: var(--burgundy); }
-.sample { font-size: .875rem; color: var(--muted); margin: -8px 0 16px; }
-.sample .link { font-size: inherit; min-height: 24px; padding: 2px 0; }
 
 /* Home */
 .summary { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 24px clamp(28px, 5vw, 72px); padding: clamp(20px, 2.8vw, 34px); }
 .summary h2 { font-weight: 500; font-size: 1rem; color: var(--muted); }
 .summary .figure { font-size: clamp(2.125rem, 1.6rem + 2vw, 2.875rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.2; color: var(--teal); }
 .safe p:last-child { color: var(--muted); }
-.cash { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; width: 100%; background: none; border: 0; padding: 0; min-height: 32px; font-weight: 400; flex-wrap: wrap; }
+.cash { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; width: 100%; background: none; border: 0; padding: 0; min-height: 44px; align-content: center; font-weight: 400; flex-wrap: wrap; }
 .cash:hover { background: none; text-decoration: underline; text-underline-offset: 4px; }
 .bar { display: flex; gap: 3px; height: 12px; margin: 8px 0 14px; border-radius: 6px; overflow: hidden; background: var(--line); }
 .bar i { transition: width .38s ease-out; }
@@ -117,7 +118,7 @@ main#main { padding: 28px var(--gutter) 64px; width: 100%; max-width: 1160px; ma
 .start li:last-child button { border-bottom: 1px solid var(--line); }
 .start li strong, .start li small { display: block; }
 .start li small { font-weight: 400; }
-.start .icon { color: var(--muted); }
+.start button > .icon { color: var(--muted); }
 .columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 20px; }
 section { margin-top: 20px; }
 .columns { margin-top: 0; }
@@ -206,7 +207,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .ask .hint { margin-top: 8px; font-size: .8125rem; }
 .ask .hint .link { font-size: inherit; min-height: 24px; padding: 0; }
 .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.examples button { font-weight: 500; font-size: .875rem; padding: 6px 12px; min-height: 40px; border-color: var(--line); }
+.examples button { font-weight: 500; font-size: .875rem; padding: 6px 12px; min-height: 44px; border-color: var(--line); }
 .check-purchase { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 10px; justify-items: start; }
 .check-purchase .facts { width: 100%; }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: 100%; }
@@ -319,8 +320,7 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
   .side { border-right: 0; border-bottom: 1px solid var(--line); }
   .side a[aria-current].me, .side a[aria-current].me:hover, .me:hover { background: none; }
   .me[aria-current] i { background: var(--teal); color: var(--white); }
-  main#main { padding: 18px 16px 32px; }
-  .page-head { margin-bottom: 14px; min-height: 0; }
+  .content { padding-block: 18px 32px; }
   .summary { grid-template-columns: minmax(0, 1fr); padding: 20px 18px; gap: 20px; }
   .actuals div { padding: 0 10px; }
   .actuals div:last-child { padding-right: 0; }

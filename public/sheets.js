@@ -27,7 +27,7 @@ function Transaction({ app, draft = {} }) {
     ]}
     onSubmit=${(v) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v })}
     remove=${editing && {
-      label: 'Delete', question: draft.bill_due ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?',
+      what: 'Transaction', question: draft.bill_due ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?',
       run: () => app.act('Transaction deleted', 'DELETE', `transactions/${draft.id}`),
     }} />`;
 }
@@ -52,7 +52,7 @@ function Bill({ app, bill = {} }) {
     ]}
     onSubmit=${(v) => app.act(editing ? 'Changes saved' : `${v.name.trim()} added`, editing ? 'PUT' : 'POST', `bills${editing ? `/${bill.id}` : ''}`, { category_id: bill.category_id ?? null, kind: bill.kind, ...v })}
     remove=${editing && {
-      label: 'Delete', question: `Delete ${bill.name}? Payments you already made stay in your transactions.`,
+      what: 'Bill', question: `Delete ${bill.name}? Payments you already made stay in your transactions.`,
       run: () => app.act(`${bill.name} deleted`, 'DELETE', `bills/${bill.id}`),
     }}>
     ${(v) => parts(v) && parseMoney(v.price) > 0 && Number(v.payments) >= 2 && Number(v.payments) <= 60 && html`<${Facts} facts=${(() => {
@@ -87,7 +87,7 @@ const Category = ({ app, category = {} }) => html`<${Form}
   ]}
   onSubmit=${(v) => app.act(category.id ? 'Changes saved' : `${v.name.trim()} added`, category.id ? 'PUT' : 'POST', `categories${category.id ? `/${category.id}` : ''}`, v)}
   remove=${category.id && {
-    label: 'Delete', question: `Delete ${category.name}? Its transactions stay, without a category.`,
+    what: 'Category', question: `Delete ${category.name}? Its transactions stay, without a category.`,
     run: () => app.act(`${category.name} deleted`, 'DELETE', `categories/${category.id}`),
   }} />`;
 
@@ -101,7 +101,7 @@ const Income = ({ app, source = {} }) => html`<${Form}
   ]}
   onSubmit=${(v) => { const ready = nameOf(v); return app.act(source.id ? 'Changes saved' : `${ready.name.trim()} added`, source.id ? 'PUT' : 'POST', `income${source.id ? `/${source.id}` : ''}`, ready); }}
   remove=${source.id && {
-    label: 'Delete', question: `Delete ${source.name}? Income already recorded will stay.`,
+    what: 'Income Source', question: `Delete ${source.name}? Income already recorded will stay.`,
     run: () => app.act(`${source.name} deleted`, 'DELETE', `income/${source.id}`),
   }} />`;
 
@@ -122,7 +122,7 @@ const Goal = ({ app, goal = {} }) => html`<${Form} initial=${goal} submit=${goal
   ]}
   onSubmit=${(v) => { const ready = goal.id ? v : goalName(v); return app.act(goal.id ? 'Changes saved' : `${ready.name.trim()} added`, goal.id ? 'PUT' : 'POST', `goals${goal.id ? `/${goal.id}` : ''}`, ready); }}
   remove=${goal.id && {
-    label: 'Delete', question: `Delete ${goal.name}? Money saved for it returns to your balance.`,
+    what: 'Goal', question: `Delete ${goal.name}? Money saved for it returns to your balance.`,
     run: () => app.act(`${goal.name} deleted`, 'DELETE', `goals/${goal.id}`),
   }} />`;
 
@@ -171,12 +171,12 @@ const Plans = ({ app, action }) => html`
   <table class="changes"><thead><tr><th>Plan</th><th>Now</th><th>New</th></tr></thead><tbody>
     ${[...action.categories, ...action.goals].map((c) => html`<tr key=${c.name}><td>${c.name}</td><td class="num">${money(c.from ?? 0)}</td><td class="num"><strong>${money(c.plan)}</strong></td></tr>`)}
   </tbody></table>
-  <${Form} fields=${[]} submit="Apply Changes" secondary=${html`<button type="button" class="link" onClick=${app.close}>Cancel</button>`}
+  <${Form} fields=${[]} submit="Apply Changes" secondary=${html`<button type="button" class="link" onClick=${app.close}>Keep Current Plans</button>`}
     onSubmit=${() => app.act('Plans updated', 'PUT', 'plans', { categories: action.categories.map(({ id, plan }) => ({ id, plan })), goals: action.goals.map(({ id, plan }) => ({ id, plan })) })} />`;
 
 const Erase = ({ app }) => html`
   <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : 'This removes every transaction, bill, goal, income source and plan. Your account stays.'}</p>
-  <${Form} fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>Cancel</button>`}
+  <${Form} fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>${app.state.settings.sample ? 'Keep Sample Data' : 'Keep My Records'}</button>`}
     onSubmit=${() => app.act('Records cleared', 'POST', 'erase')} />`;
 
 const Note = ({ app, note = {} }) => html`<${Form} initial=${{ color: 'gold', ...note }} submit=${note.id ? 'Save Changes' : 'Save Note'}
@@ -187,7 +187,7 @@ const Note = ({ app, note = {} }) => html`<${Form} initial=${{ color: 'gold', ..
     { name: 'color', label: 'Color', kind: 'swatch', options: [['gold', 'Gold'], ['teal', 'Teal'], ['rose', 'Rose'], ['sky', 'Blue']] },
   ]}
   onSubmit=${async (v) => { await app.act(note.id ? 'Note saved' : v.date ? `Pinned to ${shortDate(v.date)}` : 'Note saved', note.id ? 'PUT' : 'POST', `notes${note.id ? `/${note.id}` : ''}`, { done: Boolean(note.done), ...v }); if (v.date && app.page === 'calendar') app.setDay(v.date); }}
-  remove=${note.id && { label: 'Delete', question: `Delete “${note.title}”?`, run: () => app.act('Note deleted', 'DELETE', `notes/${note.id}`) }} />`;
+  remove=${note.id && { what: 'Note', question: `Delete “${note.title}”?`, run: () => app.act('Note deleted', 'DELETE', `notes/${note.id}`) }} />`;
 
 const SHEETS = {
   note: [(p) => (p.note?.id ? 'Edit Note' : 'New Note'), Note],

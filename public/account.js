@@ -124,7 +124,7 @@ export function Welcome({ app }) {
   return html`<div class="welcome"><header><${Wordmark} height="26" /><button type="button" class="link" onClick=${app.signOut}>Sign Out</button></header>
     <main>
       <div class="steps"><p>Step ${step + 1} of ${steps.length}: ${STEPS[step]}</p><div aria-hidden="true">${steps.map((s, i) => html`<i key=${i} class=${i <= step ? 'done' : ''} />`)}</div></div>
-      <${Badge} key=${`b${step}`} icon=${['smile', 'income', 'coin', 'bill', 'goals', 'check'][step]} tone=${['sky', 'gold', 'teal', 'wine', 'teal', 'gold'][step]} />
+      <${Badge} key=${`b${step}`} icon=${['user', 'income', 'coin', 'bill', 'goals', 'check'][step]} tone=${['sky', 'gold', 'teal', 'wine', 'teal', 'gold'][step]} />
       <div><h1 ref=${heading} tabIndex="-1">${title}</h1><p class="lead">${intro}</p></div>
       <div key=${step}>${content}</div>
       ${failure && html`<p class="error" role="alert">${failure}</p>`}

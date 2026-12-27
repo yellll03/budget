@@ -1,14 +1,15 @@
 // The app frame: loads the records, moves between pages, saves changes and offers undo.
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
 import { Icon, api } from './ui.js';
-import { Wordmark } from './brand.js';
+import { Coin as CoinArt, Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Chat } from './chat.js';
 import { Calendar } from './calendar.js';
 import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
-import { longDate, useCurrency } from './format.js';
+import { lookAhead } from './calendar-data.js';
+import { longDate, shortDate, useCurrency } from './format.js';
 
 const NAV = [['home', 'Home'], ['budget', 'Budget'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['assistant', 'Assistant']];
 const PAGES = { home: Home, budget: Budget, calendar: Calendar, goals: Goals, assistant: Assistant, profile: Profile };
@@ -125,8 +126,22 @@ function App() {
 
   const name = state.settings.display_name || session.username;
   const Page = PAGES[page];
-  const titles = { home: `Hello, ${name}`, budget: 'Budget', calendar: 'Calendar', goals: 'Goals', assistant: 'Assistant', profile: 'Profile' };
-  const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${id} /><span>${label}</span></a>`);
+  const empty = !(state.transactions.length + state.bills.length + state.income.length + state.goals.length + state.notes.length) && !view.cash;
+  const hour = new Date().getHours();
+  const [greeting, sky] = hour < 5 || hour >= 18 ? ['Good evening', 'moon'] : hour < 12 ? ['Good morning', 'sun'] : ['Good afternoon', hour < 16 ? 'sun' : 'dusk'];
+  const [next] = lookAhead(state, view);
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const soon = next && `${next.title} ${next.days === 0 ? 'is today' : `in ${count(next.days, 'day')}`}`;
+  const openGoals = view.goals.filter((g) => g.left > 0).length;
+  const heads = {
+    home: { icon: sky, title: `${greeting}, ${name}`, text: [longDate(state.today), soon].filter(Boolean).join('. ') },
+    budget: { icon: 'budget', title: 'Budget', text: `${shortDate(view.cycle.start)} to ${shortDate(view.cycle.end)}` },
+    calendar: { icon: 'calendar', title: 'Calendar', text: soon ? `Next: ${soon}` : 'Bills, paydays, goals and notes in one place' },
+    goals: { icon: 'goals', title: 'Goals', text: openGoals ? count(openGoals, 'active goal') : 'Save for what matters to you' },
+    assistant: { icon: 'assistant', title: 'Assistant', text: 'Record spending, check a purchase or plan your savings' },
+    profile: { icon: 'user', title: 'Profile', text: session.email || session.username },
+  };
+  const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${page === id ? id : `${id}-line`} /><span>${label}</span></a>`);
   const roomy = page !== 'assistant' && page !== 'calendar'; // the calendar needs the full width
   const showPanel = panel && roomy;
 
@@ -139,14 +154,20 @@ function App() {
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${name[0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
     </header>
     <main id="main">
-      <div class="page-head"><div><h1 ref=${heading} tabIndex="-1">${titles[page]}</h1>
-          ${page === 'home' && html`<p>${longDate(state.today)}</p>`}</div>
-        <div class="buttons">
-          ${roomy && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="18" />Assistant</button>`}
-          ${page === 'calendar' && html`<button type="button" class="primary add always" onClick=${() => app.open('note', { note: { date: day ?? state.today } })}><${Icon} name="plus" size="18" />New Note</button>`}
-          ${(page === 'home' || page === 'budget') && (page === 'budget' || state.transactions.length + state.bills.length + state.income.length + state.notes.length > 0) && html`<button type="button" class="primary add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div></div>
-      ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
-      <${Page} app=${app} />
+      <div class=${`page-head ${page}`}>
+        <svg class="head-art" viewBox="0 0 520 200" aria-hidden="true" preserveAspectRatio="xMaxYMid slice"><circle cx="410" cy="120" r="150" /><circle cx="410" cy="120" r="108" /><circle cx="410" cy="120" r="66" /><g transform="translate(86 74) scale(.42)"><${CoinArt} /></g><g transform="translate(24 112) scale(.26)"><${CoinArt} /></g><g transform="translate(138 122) scale(.18)"><${CoinArt} /></g></svg>
+        <div class="head-inner">
+          <span class="head-icon" aria-hidden="true"><${Icon} name=${heads[page].icon} size="28" /></span>
+          <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1><p>${heads[page].text}</p></div>
+          <div class="buttons">
+            ${roomy && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="20" />Assistant</button>`}
+            ${(page === 'budget' || (page === 'home' && !empty)) && html`<button type="button" class="gold add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div>
+        </div>
+        ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
+      </div>
+      <div class="content">
+        <${Page} app=${app} />
+      </div>
     </main>
     ${showPanel && html`<aside class="panel" aria-label="Assistant"><${Chat} app=${app} /></aside>`}
     <nav class="dock" aria-label="Main">${links.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${links.slice(2, 4)}</nav>
