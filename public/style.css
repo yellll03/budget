@@ -142,7 +142,11 @@ main#main { width: 100%; }
 .page-head h1 { overflow-wrap: anywhere; }
 .page-head p { color: var(--muted); }
 .page-head .sample { font-size: .875rem; }
-.cover { border: 0; background: none; color: var(--muted); }
+.bell { border: 0; background: none; color: var(--ink); position: relative; }
+.bell b { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--error); color: var(--white); box-shadow: 0 0 0 2px var(--page); font-size: .6875rem; font-weight: 700; line-height: 18px; text-align: center; }
+.wallet-title { display: flex; align-items: center; gap: 2px; }
+.cover { border: 0; background: none; color: inherit; }
+.wallet .cover:hover { background: var(--brand-deep); }
 .page-head .sample .link { font-size: inherit; min-height: 24px; padding: 2px 0; }
 
 /* The statement: how safe-to-spend is worked out */

@@ -4,6 +4,8 @@ import { Badge, Facts, Form, Guard, Icon, Sheet, Statement } from './ui.js';
 import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
+import { noticesFor } from './notices.js';
+import { reminderStatus } from './reminders.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
@@ -273,7 +275,18 @@ function Afford({ app }) {
     ${amount > 0 && html`<div class="buttons"><button class="primary">Add as Expense</button></div>`}</form>`;
 }
 
+/** The bell's list. Each one has the button that deals with it. */
+function Notices({ app }) {
+  const list = noticesFor(app.state, app.view);
+  const run = (n) => { if (n.open) app.open(...n.open); else { app.close(); app.go(...n.go); } };
+  return html`${list.length ? html`<ul class="rows">${list.map((n) => html`<li class="row" key=${n.key}><${Badge} name=${n.title} icon=${n.icon} />
+      <span class="grow"><strong>${n.title}</strong><small class=${n.tone ?? ''}>${n.text}</small></span><button type="button" class="small" aria-label=${`${n.label}: ${n.title}`} onClick=${() => run(n)}>${n.label}</button></li>`)}</ul>`
+    : html`<p>You are all caught up. Bills due soon, paydays and budgets you go over will show here.</p>`}
+    ${reminderStatus(app.session) === 'off' && html`<p class="hint">Want these on your device too? <button type="button" class="link" onClick=${() => { app.close(); app.go('profile'); }}>Turn on reminders</button></p>`}`;
+}
+
 const SHEETS = {
+  notices: [() => 'Notifications', Notices],
   account: [(p) => (p.account?.id ? `Edit ${p.account.name}` : 'Add Account'), AccountForm], 'check-balance': [() => 'Update Balance', CheckBalance],
   card: [(p, app) => app.view.accounts.find((a) => a.id === p.id)?.name ?? 'Account', CardDetails],
   transfer: [(p, app) => (p.to ? `Pay ${app.view.accounts.find((a) => a.id === p.to)?.name}` : 'Transfer Between Accounts'), Transfer], 'transfer-done': [() => 'Transfer', TransferDone],

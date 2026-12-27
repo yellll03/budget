@@ -51,7 +51,8 @@ function Wallet({ app }) {
       <button type="button" class="invert" onClick=${() => app.open('cash')}>Add My Balance</button></section>`;
   }
   return html`<section class="wallet" aria-labelledby="safe">
-    <div class="wallet-head"><h2 id="safe">${short ? 'You are short by' : 'You can spend'}</h2>
+    <div class="wallet-head"><div class="wallet-title"><h2 id="safe">${short ? 'You are short by' : 'You can spend'}</h2>
+        <button type="button" class="icon-button cover" aria-label=${app.covered ? 'Show amounts' : 'Hide amounts'} title=${app.covered ? 'Show amounts' : 'Hide amounts'} onClick=${app.toggleAmounts}><${Icon} name=${app.covered ? 'eye-off' : 'eye'} size="20" /></button></div>
       <button type="button" class="link" onClick=${() => app.open('working')} aria-label="How is this calculated?">See how</button></div>
     <p class="figure num">${money(Math.abs(view.safe))}</p>
     <p>${short ? `${view.owed > 0 ? 'Bills, cards and savings' : 'Bills and savings'} due by ${shortDate(view.until)} are more than your balance.`
@@ -377,6 +378,7 @@ export function Profile({ app }) {
       ${app.view.accounts.length ? setting('Accounts', `${app.view.accounts.length} added, ${money(app.view.cash)} to use`, 'Manage', () => app.go('accounts'))
         : setting('Current balance', money(app.view.cash), 'Update', () => app.open('cash'))}
       ${setting('Lifestyle', settings.preferences.meals || settings.preferences.commute_name || 'Meals and commute', 'Edit', () => app.open('lifestyle'))}
+      ${setting('Amounts', app.covered ? 'Hidden on every page' : 'Shown on every page', app.covered ? 'Show' : 'Hide', app.toggleAmounts)}
       <${Reminders} app=${app} />
     </ul><//>
     <${Section} title="Data"><ul class="rows">

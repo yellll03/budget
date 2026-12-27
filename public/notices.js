@@ -1,0 +1,49 @@
+// What the bell shows: the things that need the person now, worked out from their records. Nothing is stored.
+import { cycleEnded } from './checks.js';
+import { daysBetween } from './dates.js';
+import { dueIn, money, shortDate } from './format.js';
+
+const SOON = 3; // days ahead
+
+/**
+ * Most urgent first. `key` changes when something becomes more urgent, so it counts as new again.
+ * `open` is the sheet that deals with it, or `go` the page.
+ */
+export function noticesFor(state, view) {
+  const list = [];
+  const add = (rank, key, notice) => list.push({ rank, key, ...notice });
+  const stage = (days) => (days < 0 ? 'late' : days === 0 ? 'today' : 'soon');
+  const lower = (text) => text.replace(/^D/, 'd');
+
+  for (const { bill, due, left, days } of view.due.filter((d) => d.current && d.days <= SOON)) {
+    add(days, `bill-${bill.id}-${due}-${stage(days)}`, { title: bill.name, text: `${money(left)}, ${lower(dueIn(days, due))}`, tone: days < 0 ? 'late' : 'soon', label: 'Pay', open: ['pay', { bill }] });
+  }
+  for (const card of view.accounts.filter((a) => a.due && a.counted)) {
+    const days = daysBetween(state.today, card.due);
+    if (days <= SOON) add(days, `card-${card.id}-${card.due}-${stage(days)}`, { icon: 'card', title: card.name, text: `${money(card.owed)}, ${lower(dueIn(days, card.due))}`, tone: 'soon', label: 'Pay', open: ['transfer', { to: card.id }] });
+  }
+  for (const source of state.income.filter((s) => s.next_date && s.next_date <= state.today)) {
+    add(0, `income-${source.id}-${source.next_date}`, { icon: 'income', title: `Did you receive your ${source.name}?`, text: `Expected ${source.next_date === state.today ? 'today' : `on ${shortDate(source.next_date)}`}`, label: 'Record', open: ['receive', { source }] });
+  }
+  for (const note of state.notes.filter((n) => !n.done && n.date === state.today)) {
+    add(0, `note-${note.id}-${note.date}`, { icon: 'calendar', title: note.title, text: 'Your note for today', label: 'View', open: ['note', { note }] });
+  }
+  if (cycleEnded(state, view)) {
+    add(1, `cycle-${view.cycle.end}`, { icon: 'calendar', title: 'Start a new budget cycle', text: `The last one ended on ${shortDate(view.cycle.end)}`, label: 'Start', open: ['cycle', { renew: true }] });
+  }
+  for (const category of view.categories.filter((c) => c.plan && c.left < 0)) {
+    add(2, `over-${category.id}-${view.cycle.start}`, { title: category.name, text: `${money(-category.left)} over its budget`, tone: 'late', label: 'View', go: ['budget', 'plan'] });
+  }
+  return list.sort((a, b) => a.rank - b.rank);
+}
+
+// Which ones this person has already looked at, kept in this browser only.
+const place = (who) => `montra-seen-${who}`;
+export function seenBy(who) {
+  try { const keys = JSON.parse(localStorage.getItem(place(who))); return Array.isArray(keys) ? keys : []; } catch { return []; }
+}
+export function markSeen(who, notices) {
+  const keys = notices.map((n) => n.key);
+  try { localStorage.setItem(place(who), JSON.stringify(keys)); } catch { /* storage is off: they count as new next time */ }
+  return keys;
+}

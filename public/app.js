@@ -11,6 +11,7 @@ import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
 import { lookAhead } from './calendar-data.js';
 import { keepOn } from './reminders.js';
+import { markSeen, noticesFor, seenBy } from './notices.js';
 import { hideMoney, longDate, shortDate, useCurrency } from './format.js';
 
 const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['jar', 'Savings Jar'], ['assistant', 'Assistant']];
@@ -59,6 +60,7 @@ function App() {
   const [menu, setMenu] = useState(false);
   const [slim, setSlim] = useState(menuIsSlim);
   const [covered, setCovered] = useState(() => saved(HIDE, 'yes'));
+  const [, setSeen] = useState(0); // redraws the bell once its list was opened
   const [shown, setShown] = useState('cycle'); // which transactions the Budget page lists
   hideMoney(covered);
   const heading = useRef();
@@ -190,8 +192,9 @@ function App() {
   if (!session.username || (session.firebase && resetCode())) return html`<${Entry} inviteOnly=${session.invite_only} firebase=${session.firebase} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
   if (!state) return html`<${Loading} />`;
 
+  const toggleAmounts = () => { setCovered(!covered); remember(HIDE, covered ? 'no' : 'yes'); };
   const app = {
-    state, view, session, page, tab, day, setDay, sheet, chat, setChat, shown, setShown,
+    covered, toggleAmounts, state, view, session, page, tab, day, setDay, sheet, chat, setChat, shown, setShown,
     act, say, go, signOut, reload: load, refreshSession: load,
     guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
     open: (name, props) => setSheet([name, props]), close: () => setSheet(null), account: setAccountSheet,
@@ -230,7 +233,11 @@ function App() {
   }[page];
 
   const collapse = () => { setSlim(!slim); remember(MENU, slim ? 'open' : 'slim'); };
-  const toggleAmounts = () => { setCovered(!covered); remember(HIDE, covered ? 'no' : 'yes'); };
+
+  const notices = noticesFor(state, view);
+  const old = new Set(seenBy(session.username));
+  const fresh = notices.filter((n) => !old.has(n.key)).length;
+  const showNotices = () => { app.open('notices'); markSeen(session.username, notices); setSeen((n) => n + 1); };
 
   return html`<div class=${slim ? 'frame slim' : 'frame'}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
@@ -246,7 +253,7 @@ function App() {
         <div class="head-inner">
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>
           ${state.settings.sample === 1 && page === 'home' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
-          <button type="button" class="icon-button cover" aria-label=${covered ? 'Show amounts' : 'Hide amounts'} title=${covered ? 'Show amounts' : 'Hide amounts'} onClick=${toggleAmounts}><${Icon} name=${covered ? 'eye-off' : 'eye'} size="20" /></button>
+          <button type="button" class="icon-button bell" aria-haspopup="dialog" aria-label=${fresh ? `Notifications, ${fresh} new` : 'Notifications'} title="Notifications" onClick=${showNotices}><${Icon} name="bell" size="22" />${fresh > 0 && html`<b class="num" aria-hidden="true">${fresh > 9 ? '9+' : fresh}</b>`}</button>
           ${actions && html`<div class="buttons">${actions}</div>`}
         </div>
       </div>
