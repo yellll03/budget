@@ -2,11 +2,12 @@
 import { html, useEffect, useState } from './react.js';
 import { Badge, Empty, Facts, Icon, Meter, Section, Statement, Tabs } from './ui.js';
 import { dueIn, fullDate, longDate, money, shortDate } from './format.js';
-import { cycleEnded } from './checks.js';
+import { balanceUnknown, cycleEnded } from './checks.js';
 import { addDays, dayOfWeek } from './dates.js';
 import { amountDue, paidTowards } from './money.js';
 import { suggestions } from './assistant.js';
 import { Chat, WhatICanUse, doAction } from './chat.js';
+import { GOAL_TYPES } from './choices.js';
 
 export const cycleName = { weekly: 'This week', semimonthly: 'This half-month', monthly: 'This month', irregular: 'This period', custom: 'This period' };
 const everyName = { weekly: 'Weekly', semimonthly: 'Twice a month', monthly: 'Monthly', irregular: 'Irregular', never: 'One time' };
@@ -15,10 +16,38 @@ const everyName = { weekly: 'Weekly', semimonthly: 'Twice a month', monthly: 'Mo
 
 export const wholePeso = (amount) => Math.floor(amount / 100) * 100;
 
+/** What Montra needs before its numbers are complete. The same list drives Get Started and the bar on Home. */
+const setupSteps = (app) => {
+  const { state } = app;
+  return [
+    ['coin', 'Add your current balance', 'Balance', 'Cash, bank accounts and e-wallets', !balanceUnknown(state), () => app.open('cash')],
+    ['income', 'Add your income', 'Income', 'Salary, allowance or any other source', state.income.length > 0, () => app.open('income')],
+    ['bill', 'Add your monthly bills', 'Bills', 'Pick from a list and set each amount', state.bills.length > 0, () => app.open('bills')],
+    ['goals', 'Create a savings goal', 'Goal', 'Emergency fund, travel or a gadget', state.goals.length > 0, () => app.open('goal')],
+  ];
+};
+
+/** Stays until everything is in, or the person hides it. */
+function SetupBar({ app }) {
+  const steps = setupSteps(app);
+  const done = steps.filter(([, , , , ready]) => ready).length;
+  if (done === steps.length || app.state.settings.preferences.setup_hidden) return null;
+  const hide = () => app.act('Setup list hidden', 'PUT', 'settings', { preferences: { setup_hidden: true } }).catch((error) => app.say(error.message));
+  return html`<section class="setup-bar" aria-label="Finish setting up"><div><h2>Finish setting up</h2><p>${done} of ${steps.length} done</p></div>
+    <ul>${steps.map(([icon, title, short, , ready, open]) => html`<li key=${short}>${ready ? html`<span class="ready"><${Icon} name="check" size="16" />${short}<span class="sr"> added</span></span>`
+      : html`<button type="button" class="small with-icon" aria-label=${title} onClick=${open}><${Icon} name="plus" size="16" />${short}</button>`}</li>`)}</ul>
+    <button type="button" class="link" onClick=${hide}>Hide</button></section>`;
+}
+
 /** The first thing on Home: how much can be spent, and the three amounts behind it. */
 function Wallet({ app }) {
   const { view } = app;
   const short = view.safe < 0;
+  if (balanceUnknown(app.state)) {
+    return html`<section class="wallet" aria-labelledby="safe"><h2 id="safe">How much do you have right now?</h2>
+      <p class="wallet-ask">Tell Montra your current balance and it will show what you can safely spend.</p>
+      <button type="button" class="gold" onClick=${() => app.open('cash')}>Add My Balance</button></section>`;
+  }
   return html`<section class="wallet" aria-labelledby="safe">
     <div class="wallet-head"><h2 id="safe">${short ? 'You are short by' : 'You can spend'}</h2>
       <button type="button" class="link" onClick=${() => app.open('working')}>How is this calculated?</button></div>
@@ -59,7 +88,7 @@ function NextUp({ app }) {
   return html`<${Section} title="Next Up" action=${state.bills.length > 0 && html`<button type="button" class="link" onClick=${() => app.go('budget', 'bills')}>All bills</button>`}>
     ${items.length ? html`<ul class="rows">${items.map(([icon, title, text, label, run, tone]) => html`<li class="row" key=${title}><${Badge} name=${title} icon=${icon ?? undefined} />
       <span class="grow"><strong>${title}</strong><small class=${tone ?? ''}>${text}</small></span><button type="button" class="small" aria-label=${`${label}: ${title}`} onClick=${run}>${label}</button></li>`)}</ul>`
-      : html`<${Empty} title="You are all caught up. Nothing is due." />`}<//>`;
+      : html`<${Empty} title=${state.bills.length ? 'You are all caught up. Nothing is due.' : 'Bills to pay and things to do will show here.'} />`}<//>`;
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -94,16 +123,17 @@ export const EXAMPLE = [['cash', 'Current balance', 1000000], ['bills', 'Upcomin
 
 /** A new account sees only what to do next, not a page of zeros. */
 function Start({ app }) {
-  const todo = [
-    ['income', 'Add your income', 'Salary, allowance or any other source', () => app.open('income')],
-    ['bill', 'Add your monthly bills', 'Select them from a list and set each amount', () => app.open('bills')],
-    ['goals', 'Create a savings goal', 'Emergency fund, travel, education and more', () => app.open('goal')],
-    ['pin', 'Pin a note to your calendar', 'A plan, a reminder or something to look forward to', () => app.open('note', { note: { date: app.state.today } })],
-  ];
+  const [busy, setBusy] = useState(false);
+  const explore = async () => {
+    setBusy(true);
+    try { await app.act('Sample data loaded', 'POST', 'sample'); } catch (error) { app.say(error.message); setBusy(false); }
+  };
   return html`<div class="first"><div class="start"><h2>Get Started</h2>
-    <p class="lead">Add a few details and Montra will calculate how much you can safely spend.</p>
-    <ol>${todo.map(([icon, title, text, open]) => html`<li key=${title}><button type="button" onClick=${open}><${Badge} icon=${icon} /><span class="grow"><strong>${title}</strong><small>${text}</small></span><${Icon} name="next" size="18" /></button></li>`)}</ol>
-    <div class="buttons"><button type="button" class="primary" onClick=${() => app.guided()}>Start Guided Setup</button></div></div>
+    <p class="lead">Four quick steps, in any order. Montra then shows how much you can safely spend.</p>
+    <ol>${setupSteps(app).map(([icon, title, , text, , open]) => html`<li key=${title}><button type="button" onClick=${open}><${Badge} icon=${icon} /><span class="grow"><strong>${title}</strong><small>${text}</small></span><${Icon} name="next" size="18" /></button></li>`)}</ol>
+    <div class="buttons"><button type="button" class="primary" onClick=${() => app.guided()}>Start Guided Setup</button>
+      <button type="button" disabled=${busy} onClick=${explore}>${busy ? 'Loading…' : 'Explore With Sample Data'}</button></div>
+    <p class="hint">Sample data shows a full month. You can clear it any time.</p></div>
     <section class="how" aria-labelledby="how"><h2 id="how">How Montra Works It Out</h2><p>An example with sample amounts</p>
       <${Statement} rows=${EXAMPLE} />
       <p>Bills and savings are set aside first, so what is left is yours to use.</p></section></div>`;
@@ -127,7 +157,7 @@ function Recent({ app }) {
 export function Home({ app }) {
   const { state, view } = app;
   if (!state.transactions.length && !state.bills.length && !state.income.length && !state.goals.length && !state.notes.length && !view.cash) return html`<${Start} app=${app} />`;
-  return html`<div class="home-grid">
+  return html`<${SetupBar} app=${app} /><div class="home-grid">
       <div class="home-main"><${Wallet} app=${app} /><${Shortcuts} app=${app} /></div>
       <${NextUp} app=${app} />
       <${Spending} app=${app} />
@@ -156,8 +186,8 @@ function Plan({ app }) {
       ${parts.map(([name, plan, actual, word, open]) => html`<li key=${name}><button type="button" class="row stack" onClick=${open}>
         <span class="line"><span class="grow"><strong>${name}</strong></span><span class="num">${money(actual)} <small>${word}${plan > 0 ? ` of ${money(plan)}` : ''}</small></span></span>
         ${plan > 0 && html`<${Meter} value=${actual} max=${plan} label=${`${name} ${word}`} tone=${actual > plan ? 'over' : ''} />`}
-        <small class=${actual > plan ? 'late' : ''}>${plan <= 0 ? 'No budget set' : actual > plan ? `${money(actual - plan)} over` : actual === plan ? 'Complete' : `${money(plan - actual)} left`}</small></button></li>`)}</ul>
-      ${view.unplanned < 0 && html`<p class="hint">Your category budgets are ${money(-view.unplanned)} more than you can safely spend.</p>`}
+        <small class=${plan > 0 && actual > plan ? 'late' : ''}>${plan <= 0 ? 'No budget set' : actual > plan ? `${money(actual - plan)} over` : actual === plan ? 'Complete' : `${money(plan - actual)} left`}</small></button></li>`)}</ul>
+      ${view.unplanned < 0 && view.everyday_plan > 0 && !balanceUnknown(app.state) && html`<p class="hint">Your category budgets are ${money(-view.unplanned)} more than you can safely spend.</p>`}
       ${view.unplanned > 0 && view.everyday_plan > 0 && html`<p class="hint">${money(view.unplanned)} is not assigned to a category.</p>`}<//>`}
     <${Section} title="Categories" class="tiles" action=${html`<button type="button" class="link" onClick=${() => app.open('category')}>Add Category</button>`}>
       ${view.categories.length ? html`<ul class="rows">${view.categories.map((c) => html`<li key=${c.id}><button type="button" class="row stack" onClick=${() => app.open('category', { category: app.state.categories.find((x) => x.id === c.id) })}>
@@ -285,6 +315,8 @@ export function Budget({ app }) {
 
 // ---------- Goals ----------
 
+const GOAL_ICONS = { Gadget: 'phone', Home: 'house', Vehicle: 'car', 'Special Occasion': 'gift', 'Health and Medical': 'heart' };
+
 function GoalCard({ app, g }) {
   const goal = app.state.goals.find((x) => x.id === g.id);
   const percent = Math.min(100, Math.floor((g.saved / g.target) * 100));
@@ -310,7 +342,8 @@ export function Goals({ app }) {
     <section class="saved"><div><h2>Total Saved</h2><p class="figure"><span class="num">${money(view.protected_savings)}</span></p>${target > 0 && html`<p>of ${money(target)} across ${view.goals.length} ${view.goals.length === 1 ? 'goal' : 'goals'}</p>`}</div>
       <button type="button" class="primary with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button></section>
     ${view.goals.length ? html`<div class="goal-list">${view.goals.map((g) => html`<${GoalCard} key=${g.id} app=${app} g=${g} />`)}</div>`
-      : html`<div class="invite"><${Badge} icon="goals" /><h2>What are you saving for?</h2><p>Set a target and Montra works out when you could reach it.</p></div>`}
+      : html`<div class="starters"><h2>What are you saving for?</h2><p>Pick one to start. You can name it anything you like.</p>
+        <ul>${GOAL_TYPES.slice(0, 8).map((type) => html`<li key=${type}><button type="button" onClick=${() => app.open('goal', { goal: { picked: type } })}><${Badge} name=${type} icon=${GOAL_ICONS[type]} />${type}</button></li>`)}</ul></div>`}
     ${moves.length > 0 && html`<${Section} title="Savings Activity" class="activity"><ul class="rows">${moves.map((m) => html`<li class="row" key=${m.id}><${Badge} name=${nameOf(m)} /><span class="grow"><strong>${nameOf(m)}</strong><small>${m.amount > 0 ? 'Added' : 'Withdrawn'}, ${fullDate(m.date)}</small></span><span class=${`num ${m.amount > 0 ? 'in' : ''}`}>${m.amount > 0 ? '+' : '−'}${money(Math.abs(m.amount))}</span></li>`)}</ul><//>`}</div>`;
 }
 

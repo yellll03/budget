@@ -6,26 +6,27 @@ import { addDays, addMonths, daysBetween } from './dates.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
-import { duplicateName, mustBeFuture, notFuture, pastDue, savingProblem, savingWarning, transactionWarning } from './checks.js';
+import { balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, savingProblem, savingWarning, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
-const categoryField = (state) => ({
-  name: 'category_id', label: 'Category', kind: 'select', numeric: true, quiet: true,
-  options: [['', 'Uncategorized'], ...state.categories.map((c) => [c.id, c.name])],
-});
 
 function Transaction({ app, draft = {} }) {
   const { state } = app;
   const editing = Boolean(draft.id);
+  // The categories used most come first.
+  const uses = new Map();
+  for (const t of state.transactions) uses.set(t.category_id, (uses.get(t.category_id) ?? 0) + 1);
+  const categories = [...state.categories].sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
   const before = editing ? state.transactions.find((t) => t.id === draft.id) : undefined;
   return html`<${Form}
     initial=${{ type: 'expense', date: state.today, ...draft }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
     fields=${[
       ...(draft.bill_due ? [] : [{ name: 'type', label: 'Type', kind: 'choice', options: [['expense', 'Expense'], ['income', 'Income']] }]),
-      { name: 'amount', label: 'Amount', kind: 'money', required: true, warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
-      { ...categoryField(state), show: (v) => v.type !== 'income' && !draft.bill_due },
+      { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: !editing, warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
+      { name: 'category_id', label: 'Category', kind: 'chips', numeric: true, options: [...categories.map((c) => [c.id, c.name]), ['', 'Uncategorized']], show: (v) => v.type !== 'income' && !draft.bill_due },
+      { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)),
+        quick: [[state.today, 'Today'], [addDays(state.today, -1), 'Yesterday']] },
       { name: 'note', label: 'Description', max: 120 },
-      { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)) },
     ]}
     onSubmit=${(v) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v })}
     remove=${editing && {
@@ -155,7 +156,7 @@ function Bills({ app }) {
 const Move = ({ app, goal, direction }) => html`
   <${Facts} facts=${direction === 'in' ? [['Current balance', money(app.view.cash)], ['Planned contribution', money(goal.still_to_save)]] : [['Saved', money(goal.saved)]]} />
   <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ amount: direction === 'in' && app.view.cash > 0 ? Math.min(goal.still_to_save, app.view.cash) || undefined : undefined }}
-    fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, check: savingProblem(goal, app.view.cash, direction),
+    fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: true, check: savingProblem(goal, app.view.cash, direction),
       warn: (value) => (direction === 'in' ? savingWarning(goal, app.view, value) : '') }]}
     onSubmit=${(v) => app.act(direction === 'in' ? 'Added to savings' : 'Moved back to cash', 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
   <p class="hint">${direction === 'in' ? 'This amount is set aside and is not counted as an expense.' : 'This amount returns to your current balance.'}</p>`;
@@ -182,8 +183,8 @@ const Lifestyle = ({ app }) => html`<${Form} initial=${app.state.settings.prefer
   ]}
   onSubmit=${(v) => app.act('Preferences saved', 'PUT', 'settings', { preferences: v })} />`;
 
-const Cash = ({ app }) => html`<${Form} submit="Update Balance" initial=${{ cash: Math.max(0, app.view.cash) }}
-  fields=${[{ name: 'cash', label: 'Current Balance', kind: 'money', zero: true, required: true, hint: 'Include cash, bank accounts and e-wallets. Leave out your savings goals.' }]}
+const Cash = ({ app }) => html`<${Form} submit="Update Balance" initial=${{ cash: balanceUnknown(app.state) ? undefined : Math.max(0, app.view.cash) }}
+  fields=${[{ name: 'cash', label: 'Current Balance', kind: 'money', zero: true, big: true, first: true, required: true, hint: 'Include cash, bank accounts and e-wallets. Leave out your savings goals.' }]}
   onSubmit=${(v) => app.act('Balance updated', 'PUT', 'settings', { opening_cash: app.state.settings.opening_cash + (v.cash - app.view.cash) })} />`;
 
 const Plans = ({ app, action }) => html`
@@ -241,7 +242,7 @@ function Afford({ app }) {
       : ['no', 'Not right now', html`It costs <strong class="num">${money(amount - Math.max(0, view.cash))}</strong> more than your balance.`];
   return html`<form onSubmit=${(e) => { e.preventDefault(); if (amount) app.open('transaction', { draft: { type: 'expense', amount } }); }}>
     <div class="field"><label for="price">How much is it?</label><span class="with-symbol big"><span aria-hidden="true">${symbol()}</span>
-      <input id="price" inputMode="decimal" autoComplete="off" placeholder="0" value=${price} aria-describedby="price-note" aria-invalid=${problem ? 'true' : undefined} onChange=${(e) => setPrice(e.target.value.replace(/[^\d.,-]/g, ''))} /></span></div>
+      <input id="price" data-first inputMode="decimal" autoComplete="off" placeholder="0" value=${price} aria-describedby="price-note" aria-invalid=${problem ? 'true' : undefined} onChange=${(e) => setPrice(e.target.value.replace(/[^\d.,-]/g, ''))} /></span></div>
     <div aria-live="polite" id="price-note">${problem ? html`<p class="error"><${Icon} name="alert" size="16" />${problem}</p>` : verdict ? html`<div class=${`verdict ${verdict[0]}`}><strong><${Icon} name=${verdict[0] === 'yes' ? 'check' : 'alert'} size="20" />${verdict[1]}</strong><p>${verdict[2]}</p></div>` : html`<p class="hint">You can spend ${money(Math.max(0, view.safe))} until ${shortDate(view.until)}.</p>`}</div>
     ${amount > 0 && html`<div class="buttons"><button class="primary">Add as Expense</button></div>`}</form>`;
 }

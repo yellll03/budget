@@ -591,3 +591,12 @@ describe('typed amounts and future spending', () => {
     assert.equal(answer('I spent ₱500 on food today', await state(), await view()).action.type, 'transaction');
   });
 });
+
+describe('before a balance is known', () => {
+  it('does not scold a first expense, and starts warning once there is a balance', async () => {
+    const warn = async () => { const s = await state(); return transactionWarning(s, overview(s), { type: 'expense', amount: '250', date: '2026-01-14', category_id: '1' }); };
+    assert.equal(await warn(), '');
+    await api('PUT', '/api/settings', { opening_cash: P(100) });
+    assert.match(await warn(), /more than your current balance/);
+  });
+});

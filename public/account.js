@@ -1,6 +1,6 @@
 // Signing in, creating an account, first-time setup and account changes.
 import { html, useEffect, useRef, useState } from './react.js';
-import { Form, Sheet, Statement, api } from './ui.js';
+import { Form, Icon, Sheet, Statement, api } from './ui.js';
 import { mustBeFuture } from './checks.js';
 import { EXAMPLE } from './pages.js';
 import { overview } from './money.js';
@@ -167,8 +167,8 @@ export function Welcome({ app }) {
   const entered = [basics?.display_name, income && `${nameOf(income).name}, ${money(income.amount)}`, cash && money(cash.cash), bills?.length && `${bills.length} added`, goal && goalName(goal).name];
   return html`<div class="welcome"><header><${Wordmark} height="26" /><button type="button" class="link" onClick=${app.signOut}>Sign Out</button></header>
     <div class="setup"><aside class="setup-side"><h2>Set up in ${steps.length} short steps</h2>
-      <ol>${STEPS.map((label, i) => html`<li key=${label} class=${i < step ? 'done' : i === step ? 'now' : ''} aria-current=${i === step ? 'step' : undefined}><b aria-hidden="true">${i + 1}</b>
-        ${i < step ? html`<button type="button" class="link" onClick=${() => setStep(i)}>${label}</button>` : html`<span>${label}</span>`}<small>${i <= step && entered[i] ? entered[i] : i < step ? 'Skipped' : ''}</small></li>`)}</ol>
+      <ol>${STEPS.map((label, i) => html`<li key=${label} class=${i === step ? 'now' : i < step ? (entered[i] || i === 0 ? 'done' : 'skipped') : ''} aria-current=${i === step ? 'step' : undefined}><b aria-hidden="true">${i < step && (entered[i] || i === 0) ? html`<${Icon} name="check" size="16" />` : i + 1}</b>
+        ${i < step ? html`<button type="button" class="link" onClick=${() => setStep(i)}>${label}</button>` : html`<span>${label}</span>`}<small>${i <= step && entered[i] ? entered[i] : i < step && i > 0 ? 'Skipped' : ''}</small></li>`)}</ol>
       <p>You can change any of this later.</p></aside><main>
       <div class="steps"><p>Step ${step + 1} of ${steps.length}: ${STEPS[step]}</p><div aria-hidden="true">${steps.map((s, i) => html`<i key=${i} class=${i <= step ? 'done' : ''} />`)}</div></div>
       <div><h1 ref=${heading} tabIndex="-1">${title}</h1><p class="lead">${intro}</p></div>

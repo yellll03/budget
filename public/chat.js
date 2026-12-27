@@ -70,7 +70,7 @@ function Reply({ app, message, update }) {
   </li>`;
 }
 
-const EXAMPLES = ['I spent ₱250 on food today', 'Can I afford a ₱7,000 purchase?', 'Help me save ₱5,000 this month', 'What bills are coming up?'];
+const EXAMPLES = [['plus', 'I spent ₱250 on food today'], ['bag', 'Can I afford a ₱7,000 purchase?'], ['goals', 'Help me save ₱5,000 this month'], ['bill', 'What bills are coming up?']];
 
 export function Chat({ app }) {
   const { chat, setChat } = app;
@@ -87,15 +87,16 @@ export function Chat({ app }) {
   };
   return html`<div class="chat">
     <div class="talk">
-      ${!chat.length && html`<div class="ideas"><h2>${ideas.length ? 'Suggestions' : 'Ask a Question'}</h2>
-        ${ideas.length > 0 && html`<ul>${ideas.map((item) => html`<li key=${item.id}><button type="button" onClick=${() => add(item.title, fromSuggestion(item))}><${Badge} name=${item.topic} /><span class="grow"><small>${item.topic}</small><strong>${item.title}</strong></span><${Icon} name="next" size="18" /></button></li>`)}</ul>`}</div>`}
+      ${!chat.length && html`<div class="ideas"><h2>${ideas.length ? 'Suggestions' : 'Try Asking'}</h2>
+        ${ideas.length > 0 && html`<ul>${ideas.map((item) => html`<li key=${item.id}><button type="button" onClick=${() => add(item.title, fromSuggestion(item))}><${Badge} name=${item.topic} /><span class="grow"><small>${item.topic}</small><strong>${item.title}</strong></span><${Icon} name="next" size="18" /></button></li>`)}</ul>`}
+        ${ideas.length > 0 && html`<h2>Try Asking</h2>`}
+        <ul class="asks">${EXAMPLES.map(([icon, text]) => html`<li key=${text}><button type="button" onClick=${() => send(text)}><${Badge} icon=${icon} /><span class="grow">${text}</span></button></li>`)}</ul></div>`}
       <ol class="messages" aria-live="polite">${chat.map((m, i) => (m.from === 'you'
         ? html`<li class="you" key=${i}><span class="sr">You: </span>${m.text}</li>`
         : html`<${Reply} key=${i} app=${app} message=${m} update=${(change) => setChat((old) => old.map((x, n) => (n === i ? { ...x, ...change } : x)))} />`))}</ol>
       <div ref=${end} />
     </div>
     <div class="ask">
-      ${!chat.length && html`<div class="examples">${EXAMPLES.map((e) => html`<button type="button" key=${e} onClick=${() => send(e)}>${e}</button>`)}</div>`}
       <form onSubmit=${(e) => { e.preventDefault(); send(text); }}>
         <label class="sr" for=${`ask-${app.panel ? 'panel' : 'page'}`}>Tell or ask Montra</label>
         <input id=${`ask-${app.panel ? 'panel' : 'page'}`} value=${text} maxLength="300" autoComplete="off" enterKeyHint="send" placeholder="Tell or ask Montra" onChange=${(e) => setText(e.target.value)} />

@@ -97,6 +97,7 @@ export function Sheet({ title, onClose, children }) {
     const dialog = ref.current;
     const opener = document.activeElement;
     dialog.showModal();
+    dialog.querySelector('[data-first]')?.focus();
     return () => { dialog.close(); opener?.focus?.(); };
   }, []);
   return html`
@@ -143,7 +144,7 @@ export function Field({ field, value, values, error, warning, onChange, onLeave 
   const common = {
     id, name: field.name, 'aria-invalid': error ? 'true' : undefined,
     'aria-describedby': `${id}-note`, 'aria-required': field.required || undefined,
-    onBlur: onLeave,
+    onBlur: onLeave, 'data-first': field.first ? '' : undefined,
   };
   const type = (event) => onChange(clean(field, event.target.value));
 
@@ -151,6 +152,12 @@ export function Field({ field, value, values, error, warning, onChange, onLeave 
     return html`<fieldset class="field"><legend>${field.label}</legend><div class="choice">
       ${field.options.map(([option, label]) => html`<label key=${option}>
         <input type="radio" name=${`${id}-choice`} checked=${value === option} onChange=${() => onChange(option)} /><span>${label}</span></label>`)}
+    </div></fieldset>`;
+  }
+  if (kind === 'chips') {
+    return html`<fieldset class="field"><legend>${field.label}</legend><div class="pick">
+      ${field.options.map(([option, label]) => html`<label key=${option}>
+        <input type="radio" name=${`${id}-chip`} checked=${String(value ?? '') === String(option)} onChange=${() => onChange(option)} /><span>${option !== '' && html`<${Badge} name=${label} />`}${label}</span></label>`)}
     </div></fieldset>`;
   }
   if (kind === 'checkbox') {
@@ -170,7 +177,10 @@ export function Field({ field, value, values, error, warning, onChange, onLeave 
       ${field.placeholder && html`<option value="" disabled>${field.placeholder}</option>`}
       ${field.options.map(([option, label]) => html`<option key=${option} value=${option}>${label}</option>`)}</select><${Icon} name="down" size="18" /></span>`;
   } else if (kind === 'money') {
-    input = html`<span class="with-symbol"><span aria-hidden="true">${symbol()}</span><input ...${common} inputMode="decimal" autoComplete="off" placeholder="0.00" value=${value ?? ''} onChange=${type} /></span>`;
+    input = html`<span class=${`with-symbol ${field.big ? 'big' : ''}`}><span aria-hidden="true">${symbol()}</span><input ...${common} inputMode="decimal" autoComplete="off" placeholder="0.00" value=${value ?? ''} onChange=${type} /></span>`;
+  } else if (field.quick) {
+    input = html`<span class="quick">${field.quick.map(([day, label]) => html`<button type="button" key=${day} aria-pressed=${value === day} onClick=${() => onChange(day)}>${label}</button>`)}
+      <input ...${common} type="date" max=${field.latest} value=${value ?? ''} onChange=${type} /></span>`;
   } else if (kind === 'password') {
     input = html`<span class="with-button"><input ...${common} type=${visible ? 'text' : 'password'} maxLength="200" autoComplete=${field.autocomplete} value=${value ?? ''} onChange=${type} />
       <button type="button" class="icon-button" aria-label=${`${visible ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`} onClick=${() => setVisible(!visible)}><${Icon} name=${visible ? 'eye-off' : 'eye'} size="20" /></button></span>`;
@@ -201,6 +211,12 @@ export function useLiveCheck() {
     typing: (name) => { clearTimeout(timers.current[name]); timers.current[name] = setTimeout(() => touch(name), 500); },
   };
 }
+
+/**
+ * Pressing a button normally leaves the field first, which can show a message and push the button
+ * away before the click lands. Staying in the field until the click is done prevents that.
+ */
+export const holdStill = (event) => { if (event.target.closest('button, .pick label, .choice label, .swatches label')) event.preventDefault(); };
 
 export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, children, secondary, danger }) {
   const [begin] = useState(() => Object.fromEntries(fields.map((field) => {
@@ -254,7 +270,7 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
     live.typing(field.name);
   };
 
-  return html`<form ref=${form} method="post" noValidate onSubmit=${send}>
+  return html`<form ref=${form} method="post" noValidate onSubmit=${send} onMouseDown=${holdStill}>
     ${shown.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]} values=${values} error=${errorFor(field)} warning=${warningFor(field)}
       onChange=${change(field)} onLeave=${() => { if (String(values[field.name] ?? '').trim()) live.touch(field.name); }} />`)}
     ${typeof children === 'function' ? children(values) : children}

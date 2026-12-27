@@ -4,6 +4,9 @@ import { money, parseMoney, shortDate } from './format.js';
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** True until the person has told Montra how much they have, or recorded any income. Nothing can be "too much" yet. */
+export const balanceUnknown = (state) => !state.settings.opening_cash && !state.moves.length && !state.transactions.some((t) => t.type === 'income');
+
 // ---------- Stops the save ----------
 
 /** For things that already happened: spending, income received, payments made. */
@@ -32,6 +35,7 @@ export function transactionWarning(state, view, values, before) {
   if (twin) return `You already recorded ${money(amount)} on ${shortDate(values.date)}. Save this only if it is a separate transaction.`;
   if (type !== 'expense') return '';
 
+  if (balanceUnknown(state)) return '';
   const back = before?.type === 'expense' ? before.amount : 0; // editing gives the old amount back first
   if (amount > view.cash + back) return `This is more than your current balance of ${money(Math.max(0, view.cash + back))}. Check the amount, or update your balance.`;
   if (amount > view.safe + back) return `This uses ${money(Math.min(amount, amount - view.safe - back))} set aside for your bills and savings.`;

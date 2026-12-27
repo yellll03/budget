@@ -5,6 +5,7 @@
 import { addDays, dayOfWeek, startOfWeek } from './dates.js';
 import { cycleAt, purchase } from './money.js';
 import { money, shortDate } from './format.js';
+import { balanceUnknown } from './checks.js';
 
 const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
 const down = (amount, step = 1000) => Math.floor(amount / step) * step; // to ₱10
@@ -109,7 +110,7 @@ function lateGoal(state, view) {
 }
 
 function shortfall(state, view) {
-  if (view.safe >= 0) return null;
+  if (view.safe >= 0 || balanceUnknown(state)) return null;
   return {
     brief: `Bills and planned savings need ${money(-view.safe)} more than your balance.`,
     id: 'short', topic: 'Alert', title: 'Your balance won’t cover everything planned',

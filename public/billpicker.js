@@ -1,6 +1,6 @@
 // Choose several bills from one dropdown, then give each its own amount and due date.
 import { html, useRef, useState } from './react.js';
-import { Field, Icon, MultiSelect, problemWith, useLiveCheck } from './ui.js';
+import { Field, Icon, holdStill, MultiSelect, problemWith, useLiveCheck } from './ui.js';
 import { parseMoney } from './format.js';
 import { duplicateName, pastDue } from './checks.js';
 import { BILL_GROUPS, billKind } from './choices.js';
@@ -53,6 +53,6 @@ export function BillPicker({ state, rows, setRows, submit, secondary, onSubmit }
         onChange=${(value) => { update(r.key, f.name, value); live.typing(`${r.key}.${f.name}`); }}
         onLeave=${() => r[f.name] && live.touch(`${r.key}.${f.name}`)} />`)}</div></div></li>`)}</ul>`}
     ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}
-    <div class="buttons">${rows.length > 0 && html`<button class="primary" disabled=${working}>${working ? 'Saving…' : submit}</button>`}${secondary}</div>
+    <div class="buttons" onMouseDown=${holdStill}>${rows.length > 0 && html`<button class="primary" disabled=${working}>${working ? 'Saving…' : submit}</button>`}${secondary}</div>
   </form>`;
 }
