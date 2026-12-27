@@ -265,7 +265,7 @@ const SHEETS = {
   transfer: [(p, app) => (p.to ? `Pay ${app.view.accounts.find((a) => a.id === p.to)?.name}` : 'Transfer Between Accounts'), Transfer], 'transfer-done': [() => 'Transfer', TransferDone],
   'choose-bill': [() => 'Pay a Bill', ChooseBill], 'choose-goal': [() => 'Save Money', ChooseGoal],
   working: [() => 'How This Is Calculated', Working], afford: [() => 'Can I Buy It?', Afford],
-  jar: [() => 'Change Plan', ({ app }) => html`<${JarForm} app=${app} jar=${app.view.jar} />`], 'jar-day': [(p) => fullDate(p.date), JarDay],
+  jar: [() => 'Jar Settings', ({ app }) => html`<${JarForm} app=${app} jar=${app.view.jar} />`], 'jar-day': [(p) => fullDate(p.date), JarDay],
   note: [(p) => (p.note?.id ? 'Edit Note' : 'New Note'), Note],
   transaction: [(p) => (p.draft?.id ? 'Edit Transaction' : 'Add Transaction'), Transaction],
   bill: [(p) => (p.bill?.id ? `Edit ${p.bill.name}` : p.bill?.kind === 'installment' ? 'Add Installment' : 'Add Bill'), Bill],

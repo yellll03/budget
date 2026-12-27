@@ -580,20 +580,25 @@ i.brand { background: var(--brand); } i.gold { background: var(--gold); }
 .jar-page, .jar-top { display: grid; gap: 16px; }
 .jar-page section, .jar-start section { margin: 0; background: var(--white); border-radius: 16px; padding: 18px 20px 20px; }
 .jar-now { display: flex; align-items: center; gap: 28px; }
-.jar-picture { width: 168px; flex: none; overflow: visible; }
+.jar-picture { width: 200px; flex: none; overflow: visible; }
 .jar-picture .coin { color: var(--gold); }
 .falls { animation: fall .75s cubic-bezier(.5, 0, .8, .5); }
 @keyframes fall { 0% { transform: translateY(-240px); animation-timing-function: cubic-bezier(.5, 0, .9, .6); } 66% { transform: none; animation-timing-function: ease-out; } 82% { transform: translateY(-14px); animation-timing-function: ease-in; } 100% { transform: none; } }
 .jar-now .figure { font-size: clamp(2rem, 1.8rem + .8vw, 2.5rem); }
-.jar-now .buttons, .jar-top .hint + button { margin-top: 12px; }
-.jar-now .reached { margin-top: 10px; }
-.jar-from { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; color: var(--muted); }
+.jar-now > div { flex: 1; display: grid; gap: 14px; }
+.jar-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.jar-drop { display: flex; justify-content: center; width: 100%; min-height: 48px; }
+.jar-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.jar-from { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-weight: 500; }
+.jar-could { margin: 0; } .jar-could div { padding: 10px 0; border-top: 1px solid var(--line); }
+.jar-could dt { color: var(--muted); } .jar-could dd { font-size: 1.375rem; font-weight: 700; line-height: 1.3; }
 .jar-start { display: flex; align-items: center; justify-content: center; gap: 48px; flex-wrap: wrap; padding-block: 16px; }
 .jar-start section { flex: 0 1 460px; display: grid; gap: 14px; }
 .coins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.coins.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .coins label { position: relative; }
 .coins input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
-.coins span { display: grid; place-items: center; min-height: 52px; border: 1.5px solid var(--button-line); border-radius: 14px; font-weight: 650; font-size: 1.0625rem; }
+.coins span { display: grid; place-items: center; min-height: 44px; border: 1.5px solid var(--button-line); border-radius: 12px; font-weight: 600; font-size: .9375rem; }
 .coins input:checked + span { background: var(--gold); border-color: var(--gold); }
 .coins input:focus-visible + span { outline: 3px solid var(--gold-deep); outline-offset: 2px; }
 .jar-page .jar-calendar { display: grid; gap: 20px 32px; }
@@ -620,8 +625,9 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 .shade { display: inline-block; width: 16px; height: 16px; margin-right: 7px; border: 2px solid; border-radius: 50%; vertical-align: -3px; }
 .jar-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 20px; border: 0; border-radius: 16px; text-align: left; font-weight: 400; }
 .jar-link small { display: block; } .jar-link .num { font-weight: 600; }
-@container page (min-width: 800px) { .jar-page .jar-calendar { grid-template-columns: minmax(0, 1fr) minmax(230px, 280px); } .jar-top { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
-@container page (max-width: 520px) { .jar-now { gap: 16px; } .jar-picture { width: 118px; } .jar-start { gap: 12px; } .jar-day { min-height: 60px; } .jar-day b { width: 36px; height: 36px; } .jar-day small { font-size: .6875rem; letter-spacing: -.02em; } .jar-now .add { padding-inline: 14px; white-space: nowrap; } .cards .card-face { aspect-ratio: 1.9; } }
+@container page (min-width: 640px) { .jar-now .coins:not(.two) { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@container page (min-width: 800px) { .jar-page .jar-calendar { grid-template-columns: minmax(0, 1fr) minmax(230px, 280px); } .jar-top { grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); } }
+@container page (max-width: 520px) { .jar-now { flex-direction: column; align-items: stretch; gap: 12px; } .jar-picture { width: 150px; align-self: center; } .jar-start { gap: 12px; } .jar-day { min-height: 60px; } .jar-day b { width: 36px; height: 36px; } .jar-day small { font-size: .6875rem; letter-spacing: -.02em; } .cards .card-face { aspect-ratio: 1.9; } }
 
 /* An account, drawn like the card in a wallet */
 .card-face { --shine: rgb(255 255 255 / .09); --on: #fff; --soft: rgb(255 255 255 / .84); display: flex; flex-direction: column; width: 100%; max-width: 330px; aspect-ratio: 1.586; padding: 16px 18px 14px; border-radius: 14px; color: var(--on); background: linear-gradient(115deg, transparent 52%, var(--shine) 52% 74%, transparent 74%), var(--card); box-shadow: 0 1px 2px rgb(42 28 30 / .25), 0 8px 18px -10px rgb(42 28 30 / .55); text-align: left; font-weight: 500; line-height: 1.3; }
