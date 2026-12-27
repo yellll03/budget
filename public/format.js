@@ -12,7 +12,13 @@ export function useCurrency(code) {
 }
 useCurrency('PHP');
 
+/** Hides every amount on screen, for when someone is beside you. Boxes you type in still show what you type. */
+let hidden = false;
+export const hideMoney = (on) => { hidden = on; };
+export const cover = (text) => (hidden ? String(text).replace(/([₱$€£¥])\s?[\d,]+(\.\d+)?/g, '$1••••') : text);
+
 export function money(centavos) {
+  if (hidden) return `${symbol()}••••`;
   const size = Math.abs(centavos);
   const text = (size % 100 ? formats.exact : formats.whole).format(size / 100);
   return centavos < 0 ? `−${text}` : text;

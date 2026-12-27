@@ -1,11 +1,14 @@
 // The Accounts page: every e-wallet, bank and cash balance, what adds up to net savings, and its forms.
 import { html, useState } from './react.js';
-import { Badge, Facts, Form, Icon, Section } from './ui.js';
-import { fullDate, money, parseMoney, shortDate } from './format.js';
+import { Badge, Facts, Form, Icon, Meter, Section } from './ui.js';
+import { dueIn, fullDate, money, parseMoney, shortDate } from './format.js';
 import { daysBetween } from './dates.js';
 import { duplicateName, notFuture } from './checks.js';
 
-const TYPES = { ewallet: ['phone', 'E-wallet'], bank: ['accounts', 'Bank'], cash: ['cash', 'Cash'] };
+const TYPES = { ewallet: ['phone', 'E-wallet'], bank: ['accounts', 'Bank'], cash: ['cash', 'Cash'], credit: ['card', 'Credit card'] };
+const COLORS = [['burgundy', 'Burgundy'], ['navy', 'Navy'], ['green', 'Green'], ['plum', 'Plum'], ['ink', 'Black'], ['gold', 'Gold']];
+const USUAL_COLOR = { ewallet: 'navy', bank: 'burgundy', cash: 'gold', credit: 'ink' };
+const isCredit = (a) => a.type === 'credit';
 const STALE = 25; // days before a balance is worth checking again
 
 export const accountName = (state, id) => state.accounts.find((a) => a.id === id)?.name;
@@ -13,56 +16,117 @@ export const accountName = (state, id) => state.accounts.find((a) => a.id === id
 /** The account used last for this kind of entry (expense, income or bill), or the first everyday one. */
 export function usualAccount(state, kind = 'expense') {
   const everyday = state.accounts.filter((a) => a.use === 'everyday');
-  const last = state.transactions.find((t) => (t.bill_due ? 'bill' : t.type) === kind && everyday.some((a) => a.id === t.account_id));
+  const possible = kind === 'income' ? everyday : state.accounts.filter((a) => a.use !== 'savings');
+  const last = state.transactions.find((t) => (t.bill_due ? 'bill' : t.type) === kind && possible.some((a) => a.id === t.account_id));
   return last?.account_id ?? everyday[0]?.id ?? null;
 }
 
-/** A dropdown of accounts for a form. Empty when there are none, so nobody is asked about something they don't use. */
-export function accountField(view, use, label, name = 'account_id') {
-  const list = view.accounts.filter((a) => a.use === use);
-  return list.length ? [{ name, label, kind: 'select', numeric: true, quiet: true,
-    options: [...list.map((a) => [a.id, `${a.name}, ${money(a.balance)}`]), ['', 'Not in an account']] }] : [];
+const described = (a) => `${a.name}, ${isCredit(a) ? (a.available == null ? `${money(a.owed)} owed` : `${money(Math.max(0, a.available))} credit left`) : money(a.balance)}`;
+
+/**
+ * A dropdown of accounts for a form. Empty when there are none, so nobody is asked about something they don't use.
+ * `use` is everyday, savings, or spending: an everyday account or a credit card.
+ */
+export function accountField(view, use, label, extra = {}) {
+  const list = view.accounts.filter((a) => a.use === use || (use === 'spending' && a.use !== 'savings'));
+  return list.length ? [{ name: 'account_id', label, kind: 'select', numeric: true, quiet: true,
+    options: [...list.map((a) => [a.id, described(a)]), ['', 'Not in an account']], ...extra }] : [];
 }
 
 const Switch = ({ on, label, onChange }) => html`<button type="button" class="switch" role="switch" aria-checked=${on} aria-label=${label} onClick=${onChange}><i>${on && html`<${Icon} name="tick" size="14" />`}</i></button>`;
 
+/** An account drawn like the card in a wallet. It never shows a number, because Montra never asks for one. */
+export function CardFace({ account: a, holder }) {
+  const [icon, label] = TYPES[a.type];
+  return html`<span class=${`card-face ${a.color || USUAL_COLOR[a.type]}`}>
+    <span class="card-top"><strong>${a.name}</strong><${Icon} name=${icon} size="22" /></span>
+    ${a.type === 'bank' || isCredit(a) ? html`<i class="card-chip" aria-hidden="true" />` : html`<i class="card-chip none" />`}
+    <span class="card-amount"><small class=${isCredit(a) ? '' : 'sr'}>${isCredit(a) ? 'You owe' : 'Balance'}</small><b class="num">${money(isCredit(a) ? a.owed : a.balance)}</b></span>
+    <span class="card-end"><span>${holder}</span><span>${label}</span></span></span>`;
+}
+
+const holderName = (app) => app.state.settings.display_name || app.session.username;
+
+/** The one thing worth knowing about an account right now, and how much attention it needs. */
+function status(app, a) {
+  const { state } = app;
+  const age = daysBetween(a.checked, state.today);
+  if (a.due) {
+    const days = daysBetween(state.today, a.due);
+    return [dueIn(days, a.due), days <= 5 ? 'soon' : ''];
+  }
+  if (age > STALE) return [`Last checked ${shortDate(a.checked)}`, 'soon'];
+  if (isCredit(a)) return [a.owed ? 'No due date set' : 'Nothing to pay', ''];
+  const goals = state.goals.filter((g) => g.account_id === a.id).map((g) => g.name);
+  return [goals.length ? `For ${goals.join(', ')}` : `Checked ${age === 0 ? 'today' : shortDate(a.checked)}`, ''];
+}
+
+const setCounted = (app, a) => app.act(`${a.name} ${a.counted ? 'left out of' : 'counted in'} net savings`, 'PUT', `accounts/${a.id}`, { counted: !a.counted }).catch((error) => app.say(error.message));
+
 function Account({ app, a }) {
-  const goals = app.state.goals.filter((g) => g.account_id === a.id).map((g) => g.name);
-  const age = daysBetween(a.checked, app.state.today);
-  const toggle = () => app.act(`${a.name} ${a.counted ? 'left out of' : 'counted in'} net savings`, 'PUT', `accounts/${a.id}`, { counted: !a.counted }).catch((error) => app.say(error.message));
-  return html`<li class=${`row ${a.counted ? '' : 'off'}`}><${Badge} icon=${TYPES[a.type][0]} />
-    <button type="button" class="plain grow" onClick=${() => app.open('account', { account: a })}><strong>${a.name}</strong><b class="sr">Edit</b>
-      <small class=${age > STALE ? 'soon' : ''}>${age > STALE ? `Last checked ${shortDate(a.checked)}` : goals.length ? `For ${goals.join(', ')}` : TYPES[a.type][1]}</small></button>
-    <span class="num">${money(a.balance)}</span>
-    <${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in net savings`} onChange=${toggle} /></li>`;
+  const [text, tone] = status(app, a);
+  return html`<li class=${a.counted ? '' : 'off'}><button type="button" class="card-button" onClick=${() => app.open('card', { id: a.id })}><${CardFace} account=${a} holder=${holderName(app)} /><span class="sr">Open</span></button>
+    <div class="card-foot"><small class=${tone}>${text}</small><${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in net savings`} onChange=${() => setCounted(app, a)} /></div></li>`;
 }
 
 export function Accounts({ app }) {
   const { state, view } = app;
   if (!view.accounts.length) {
     return html`<div class="blank"><${Badge} icon="accounts" /><h2>See all your money in one place</h2>
-      <p>Add your e-wallets, banks and cash. Choose which ones count toward your net savings.</p>
+      <p>Add your e-wallets, banks, cash and credit cards. Choose which ones count toward your net savings.</p>
       <button type="button" class="primary" onClick=${() => app.open('account')}>Add Your First Account</button></div>`;
   }
   const group = (use, title, loose, looseText) => {
     const list = view.accounts.filter((a) => a.use === use);
     if (!list.length && !loose) return null;
-    const total = list.reduce((n, a) => n + a.balance, 0) + loose;
+    const total = list.reduce((n, a) => n + (use === 'credit' ? a.owed : a.balance), 0) + loose;
     return html`<${Section} title=${html`${title} <span class="num">${money(total)}</span>`} action=${html`<span class="hint">Count in net</span>`}>
-      <ul class="rows accounts">${list.map((a) => html`<${Account} key=${a.id} app=${app} a=${a} />`)}
-        ${loose !== 0 && html`<li class="row"><${Badge} icon="coin" /><span class="grow"><strong>Not in an account</strong><small>${looseText}</small></span><span class="num">${money(loose)}</span><span class="switch-gap" /></li>`}</ul><//>`;
+      <ul class="cards">${list.map((a) => html`<${Account} key=${a.id} app=${app} a=${a} />`)}
+        ${loose !== 0 && html`<li><span class="card-face none"><span class="card-top"><strong>Not in an account</strong><${Icon} name="coin" size="22" /></span><span class="card-amount"><b class="num">${money(loose)}</b></span><span class="card-end"><span>${looseText}</span></span></span></li>`}</ul><//>`;
   };
   return html`<div class="split accounts-page"><div>
-      ${group('savings', 'Savings', view.loose_goals, 'Goal money. Edit the goal to choose where it is kept.')}
       ${group('everyday', 'Everyday', view.loose, view.loose < 0 ? 'Spending recorded without an account' : 'Part of your balance with no account yet')}
+      ${group('savings', 'Savings', view.loose_goals, 'Goal money. Edit the goal to choose where it is kept.')}
+      ${group('credit', 'Credit Cards', 0)}
       ${state.transfers.length > 0 && html`<${Section} title="Recent Transfers"><ul class="rows">${state.transfers.slice(0, 4).map((t) => html`<li key=${t.id}><button type="button" class="row" onClick=${() => app.open('transfer-done', { transfer: t })}>
         <span class="grow"><strong>${accountName(state, t.from_id) ?? 'Deleted account'} to ${accountName(state, t.to_id) ?? 'deleted account'}</strong><small>${shortDate(t.date)}</small></span><span class="num">${money(t.amount)}</span></button></li>`)}</ul><//>`}
     </div>
     <aside><section class="net" aria-labelledby="net"><h2 id="net">Net Savings</h2>
       <p class="figure num" aria-live="polite">${money(view.net)}</p>
       <p class="lead">${view.accounts.filter((a) => a.counted).length} of ${view.accounts.length} accounts counted</p>
-      <${Facts} facts=${[['All your money', money(view.all_money)], ['Not counted', money(-view.not_counted)], [`Bills due by ${shortDate(view.until)}`, money(-view.reserved)]]} />
-      <p class="hint">Turn off money you are holding for someone else. It stays on your list, and what you can spend does not change.</p></section></aside></div>`;
+      <${Facts} facts=${[['All your money', money(view.all_money)], ['Not counted', money(-view.not_counted)],
+        ...(view.accounts.some(isCredit) ? [['Owed on credit cards', money(-view.owed)]] : []), [`Bills due by ${shortDate(view.until)}`, money(-view.reserved)]]} />
+      <p class="hint">Turn off money you are holding for someone else. It stays on your list${view.accounts.some(isCredit) ? '. A card you turn off is one that someone else pays.' : ', and what you can spend does not change.'}</p></section></aside></div>`;
+}
+
+/** Everything about one account: its card, what happened on it, and what can be done with it. */
+export function CardDetails({ app, id }) {
+  const { state, view } = app;
+  const a = view.accounts.find((x) => x.id === id);
+  if (!a) return null;
+  const goalNamed = (goal) => state.goals.find((g) => g.id === goal)?.name ?? 'a goal';
+  const history = [
+    ...state.transactions.filter((t) => t.account_id === id).map((t) => ({ key: `t${t.id}`, date: t.date, name: t.note || (t.type === 'income' ? 'Income' : state.categories.find((c) => c.id === t.category_id)?.name ?? 'Expense'), amount: t.type === 'income' ? t.amount : -t.amount, open: () => app.open('transaction', { draft: t }) })),
+    ...state.transfers.filter((t) => t.from_id === id || t.to_id === id).map((t) => ({ key: `m${t.id}`, date: t.date, amount: t.to_id === id ? t.amount : -t.amount,
+      name: t.to_id === id ? (isCredit(a) ? `Paid from ${accountName(state, t.from_id) ?? 'a deleted account'}` : `From ${accountName(state, t.from_id) ?? 'a deleted account'}`) : `To ${accountName(state, t.to_id) ?? 'a deleted account'}`, open: () => app.open('transfer-done', { transfer: t }) })),
+    ...state.moves.filter((m) => m.kept_in === id || m.account_id === id).map((m) => ({ key: `g${m.id}`, date: m.date, name: m.amount > 0 ? `Saved for ${goalNamed(m.goal_id)}` : `Withdrawn from ${goalNamed(m.goal_id)}`, amount: m.kept_in === id ? m.amount : -m.amount })),
+  ].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
+  const facts = isCredit(a) ? [
+    ...(a.credit_limit ? [['Credit limit', money(a.credit_limit)], ['Credit left', money(a.available)]] : []),
+    ['Next due date', a.due_day ? (a.due ? fullDate(a.due) : 'Nothing to pay') : 'Not set'],
+  ] : a.for_goals > 0 ? [['Saved for goals', money(a.for_goals)], ['Not for a goal', money(a.free)]] : [];
+  const others = view.accounts.some((x) => x.id !== id && !isCredit(x));
+  return html`<${CardFace} account=${a} holder=${holderName(app)} />
+    ${isCredit(a) && a.credit_limit > 0 && html`<${Meter} value=${a.owed} max=${a.credit_limit} label="Credit used" tone=${a.available < 0 ? 'over' : ''} />`}
+    <${Facts} facts=${facts} />
+    <div class="buttons">${isCredit(a) ? a.owed > 0 && others && html`<button type="button" class="primary" onClick=${() => app.open('transfer', { to: id })}>Pay Card</button>`
+        : others && html`<button type="button" class="primary" onClick=${() => app.open('transfer', { from: id })}>Transfer</button>`}
+      <button type="button" onClick=${() => app.open('check-balance', { id })}>Update Balance</button>
+      <button type="button" onClick=${() => app.open('account', { account: a })}>Edit</button></div>
+    <div class="section-head"><h2>Recent Activity</h2>${state.transactions.some((t) => t.account_id === id) && html`<button type="button" class="link" onClick=${() => { app.close(); app.setShown(`a${id}`); app.go('budget', 'transactions'); }}>All transactions</button>`}</div>
+    ${history.length ? html`<ul class="rows">${history.slice(0, 6).map((h) => { const inner = html`<span class="grow"><strong>${h.name}</strong><small>${shortDate(h.date)}</small></span><span class=${`num ${h.amount > 0 ? 'in' : ''}`}>${h.amount > 0 ? '+' : ''}${money(h.amount)}</span>`;
+      return html`<li key=${h.key}>${h.open ? html`<button type="button" class="row" onClick=${h.open}>${inner}</button>` : html`<span class="row">${inner}</span>`}</li>`; })}</ul>`
+      : html`<p class="lead">Nothing recorded on this account yet.</p>`}`;
 }
 
 /** The short version on Home. */
@@ -73,7 +137,8 @@ export function NetSavings({ app }) {
     <p class="figure num">${money(view.net)}</p><p class="lead">After bills due by ${shortDate(view.until)}</p>
     ${savings > 0 && everyday > 0 && html`<div class="stack-bar" aria-hidden="true"><i class="gold" style=${{ flexGrow: savings }} /><i class="brand" style=${{ flexGrow: everyday }} /></div>`}
     <ul class="key"><li><i class="gold" /><span class="grow">Savings</span><span class="num">${money(savings)}</span></li>
-      <li><i class="brand" /><span class="grow">Everyday money</span><span class="num">${money(everyday)}</span></li></ul><//>`;
+      <li><i class="brand" /><span class="grow">Everyday money</span><span class="num">${money(everyday)}</span></li></ul>
+    ${view.owed > 0 && html`<p class="hint">${money(view.owed)} owed on credit cards is already taken off.</p>`}<//>`;
 }
 
 // ---------- Forms ----------
@@ -82,32 +147,41 @@ export function AccountForm({ app, account = {} }) {
   const { state, view } = app;
   const editing = Boolean(account.id);
   const unplaced = view.goals.filter((g) => g.account_id == null);
-  const savings = (v) => (editing ? account.use : v.use) === 'savings';
-  const save = ({ balance, use, ...v }) => {
+  const credit = (v) => v.type === 'credit';
+  const savings = (v) => !credit(v) && (editing ? account.use : v.use) === 'savings';
+  // A credit card and a place that holds money work differently, so one can't be turned into the other.
+  const types = Object.entries(TYPES).filter(([id]) => !editing || (id === 'credit') === (account.type === 'credit'));
+  const save = ({ balance, owed, use, ...v }) => {
     const goal_ids = unplaced.filter((g) => v[`goal_${g.id}`]).map((g) => g.id);
-    const body = { name: v.name, type: v.type, counted: v.counted, goal_ids };
-    return app.act(editing ? 'Changes saved' : `${v.name.trim()} added`, editing ? 'PUT' : 'POST', `accounts${editing ? `/${account.id}` : ''}`, editing ? body : { ...body, use, balance });
+    const body = { name: v.name, type: v.type ?? account.type, counted: v.counted, color: v.color, goal_ids, ...(credit(v) || account.type === 'credit' ? { credit_limit: v.credit_limit, due_day: v.due_day } : {}) };
+    return app.act(editing ? 'Changes saved' : `${v.name.trim()} added`, editing ? 'PUT' : 'POST', `accounts${editing ? `/${account.id}` : ''}`, editing ? body : { ...body, use, balance: credit(v) ? owed : balance });
   };
   return html`<${Form} submit=${editing ? 'Save Changes' : 'Add Account'}
-    initial=${{ type: 'ewallet', use: 'savings', ...account, counted: account.counted !== 0 }}
+    initial=${{ type: 'ewallet', use: 'everyday', ...account, color: account.color ?? '', counted: account.counted !== 0 }}
     fields=${[
-      { name: 'type', label: 'Account Type', kind: 'choice', options: Object.entries(TYPES).map(([id, [, label]]) => [id, label]) },
+      ...(types.length > 1 ? [{ name: 'type', label: 'Account Type', kind: 'choice', options: types.map(([id, [, label]]) => [id, label]) }] : []),
       { name: 'name', label: 'Account Name', required: true, max: 40, hint: 'For example, GCash or BPI Payroll.', check: duplicateName(state.accounts, 'an account', account.id) },
       ...(editing ? [] : [
-        { name: 'balance', label: 'Current Balance', kind: 'money', required: true, zero: true },
-        { name: 'use', label: 'What is it for?', kind: 'choice', options: [['savings', 'Savings'], ['everyday', 'Everyday']] },
+        { name: 'balance', label: 'Current Balance', kind: 'money', required: true, zero: true, show: (v) => !credit(v) },
+        { name: 'owed', label: 'Amount You Owe Now', kind: 'money', required: true, zero: true, hint: 'Enter 0 if it is fully paid.', show: credit },
+        { name: 'use', label: 'What is it for?', kind: 'choice', options: [['everyday', 'Everyday'], ['savings', 'Savings']], show: (v) => !credit(v) },
       ]),
+      ...(!editing || account.type === 'credit' ? [
+        { name: 'credit_limit', label: 'Credit Limit', kind: 'money', show: (v) => credit(v) || account.type === 'credit' },
+        { name: 'due_day', label: 'Payment Due Day', kind: 'number', hint: 'The day of the month, from 1 to 31.', show: (v) => credit(v) || account.type === 'credit', check: (v) => (Number(v) >= 1 && Number(v) <= 31 ? '' : 'Enter a day from 1 to 31.') },
+      ] : []),
+      { name: 'color', label: 'Card Color', kind: 'swatch', options: COLORS },
       ...unplaced.map((g) => ({ name: `goal_${g.id}`, label: `Keeps my ${g.name} money (${money(g.saved)})`, kind: 'checkbox', show: savings })),
-      { name: 'counted', label: 'Count in net savings', kind: 'checkbox', hint: 'Turn off if you are holding this money for someone else.' },
+      { name: 'counted', label: 'Count in net savings', kind: 'checkbox', hint: account.type === 'credit' ? 'Turn off if someone else pays this card.' : 'Turn off if this is someone else’s money or card.' },
     ]}
     onSubmit=${save}
     remove=${editing && {
-      what: 'Account', question: account.use === 'everyday' ? `Delete ${account.name}? Its money stays in your balance, without an account.`
+      what: 'Account', question: account.use === 'credit' ? `Delete ${account.name}? ${account.owed > 0 ? `The ${money(account.owed)} you owe will no longer be tracked. ` : ''}Its purchases stay in your transactions.` : account.use === 'everyday' ? `Delete ${account.name}? Its money stays in your balance, without an account.`
         : `Delete ${account.name}? ${account.free > 0 ? `${money(account.free)} that isn’t for a goal will no longer be counted.` : 'Money saved for your goals stays with them.'}`,
       run: () => app.act(`${account.name} deleted`, 'DELETE', `accounts/${account.id}`),
-    }}>${(v) => (editing ? html`<p class="hint">Balance: ${money(account.balance)}. <button type="button" class="link" onClick=${() => app.open('check-balance', { id: account.id })}>Update balance</button></p>`
-      : html`<p class="hint">${savings(v) ? 'Savings are kept apart from what you can spend.'
-        : view.loose > 0 ? `${money(view.loose)} of your balance is not in an account yet, so this comes from that first.` : 'This is used for your bills and what you can spend.'}</p>`)}<//>
+    }}>${(v) => html`<${CardFace} holder=${holderName(app)} account=${{ ...account, type: v.type || account.type, name: v.name.trim() || 'Account name', color: v.color, ...(editing ? {} : { balance: parseMoney(v.balance) || 0, owed: parseMoney(v.owed) || 0 }) }} />
+      ${!editing && html`<p class="hint">${credit(v) ? 'What you owe is set aside from what you can spend. Do not add this card again under Bills.' : savings(v) ? 'Savings are kept apart from what you can spend.'
+        : view.loose > 0 ? `${money(view.loose)} of your balance is not in an account yet, so this comes from that first.` : 'This is used for your bills and what you can spend.'}</p>`}`}<//>
   ${!editing && html`<p class="hint">Montra never needs your account number, PIN or password. You enter the balance yourself.</p>`}`;
 }
 
@@ -117,18 +191,21 @@ export function CheckBalance({ app, id }) {
   const [chosen, setChosen] = useState(id ?? [...view.accounts].sort((a, b) => (a.checked < b.checked ? -1 : 1))[0].id);
   const account = view.accounts.find((a) => a.id === chosen);
   // Money without an account explains part of a difference, so only the rest can be a missed entry.
-  const gap = (v) => (String(v.balance ?? '').trim() ? parseMoney(v.balance) - account.balance : 0);
+  const card = isCredit(account);
+  const recorded = card ? account.owed : account.balance;
+  const gap = (v) => (String(v.balance ?? '').trim() ? parseMoney(v.balance) - recorded : 0);
   const missed = (v) => {
     const change = gap(v);
+    if (card) return Math.max(0, change); // owing more can be a purchase that was missed; owing less is only corrected
     if (!change || account.use !== 'everyday') return 0;
     return change > 0 ? change - Math.min(change, Math.max(0, view.loose)) : change - Math.max(change, Math.min(0, view.loose));
   };
   return html`<div class="field"><label for="which">Account</label><span class="select"><select id="which" value=${chosen} onChange=${(e) => setChosen(Number(e.target.value))}>
       ${view.accounts.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}</select><${Icon} name="down" size="18" /></span></div>
-    <${Facts} facts=${[['Balance in Montra', money(account.balance)], ['Last checked', fullDate(account.checked)]]} />
+    <${Facts} facts=${[[card ? 'Owed in Montra' : 'Balance in Montra', money(recorded)], ['Last checked', fullDate(account.checked)]]} />
     <${Form} key=${chosen} submit="Save Balance" initial=${{ how: 'record' }}
       fields=${[
-        { name: 'balance', label: 'Balance in Your App or Wallet', kind: 'money', required: true, zero: true, big: true, first: true,
+        { name: 'balance', label: card ? 'Amount Owed in Your Bank App' : 'Balance in Your App or Wallet', kind: 'money', required: true, zero: true, big: true, first: true,
           check: (value) => (parseMoney(value) < account.for_goals ? `Your goals keep ${money(account.for_goals)} here. Withdraw from the goal first.` : '') },
         { name: 'how', label: 'How should we record it?', kind: 'choice', show: (v) => missed(v) !== 0, options: [['record', 'Something I missed'], ['correct', 'Just correct it']] },
       ]}
@@ -136,30 +213,36 @@ export function CheckBalance({ app, id }) {
       ${(v) => { const change = gap(v); return String(v.balance ?? '').trim() && !Number.isNaN(change) && html`<div class=${`verdict ${change ? 'wait' : ''}`} role="status">
         <strong>${change ? `${money(Math.abs(change))} ${change < 0 ? 'less' : 'more'} than Montra` : html`<${Icon} name="check" size="20" />It matches`}</strong>
         <p>${!change ? 'Nothing to fix. This account will be marked as checked today.' : account.use === 'savings' ? 'The balance will be corrected.'
+          : card ? (change > 0 ? 'You may have missed a purchase, a fee or interest.' : 'What you owe will be corrected. If you paid the card, record it with Pay Card instead.')
           : missed(v) ? (change < 0 ? 'You may have missed an expense or a fee.' : 'You may have missed income or interest.') : 'This matches entries you recorded without an account.'}</p></div>`; }}<//>`;
 }
 
-export function Transfer({ app }) {
+export function Transfer({ app, from: chosenFrom, to: chosenTo }) {
   const { state, view } = app;
-  const all = [...view.accounts].sort((a, b) => (a.use === b.use ? 0 : a.use === 'everyday' ? -1 : 1));
-  const from = all[0];
-  const to = view.accounts.find((a) => a.id !== from.id && a.use === 'savings') ?? all.find((a) => a.id !== from.id);
-  const options = all.map((a) => [a.id, `${a.name}, ${money(a.balance)}`]);
   const by = (id) => view.accounts.find((a) => a.id === Number(id));
-  return html`<${Form} submit="Record Transfer" initial=${{ from_id: from.id, to_id: to.id, date: state.today }}
+  // Money comes out of an account that holds some; it can go to any other, or pay a credit card.
+  const sources = view.accounts.filter((a) => !isCredit(a)).sort((a, b) => (a.use === b.use ? 0 : a.use === 'everyday' ? -1 : 1));
+  const places = [...sources, ...view.accounts.filter((a) => isCredit(a) && (a.owed > 0 || a.id === chosenTo))];
+  const paying = by(chosenTo);
+  const from = by(chosenFrom) ?? sources.filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance).find((a) => a.id !== chosenTo) ?? sources[0];
+  const to = paying ?? places.find((a) => a.id !== from.id && a.use === 'savings') ?? places.find((a) => a.id !== from.id);
+  const optionsOf = (list) => list.map((a) => [a.id, isCredit(a) ? `${a.name}, ${money(a.owed)} owed` : described(a)]);
+  return html`<${Form} submit=${paying ? 'Record Payment' : 'Record Transfer'} initial=${{ from_id: from.id, to_id: to.id, amount: paying ? paying.owed : undefined, date: state.today }}
     fields=${[
-      { name: 'from_id', label: 'From', kind: 'select', numeric: true, quiet: true, options },
-      { name: 'to_id', label: 'To', kind: 'select', numeric: true, quiet: true, options, check: (value, v) => (String(value) === String(v.from_id) ? 'Choose a different account.' : '') },
+      { name: 'from_id', label: paying ? 'Pay From' : 'From', kind: 'select', numeric: true, quiet: true, options: optionsOf(sources) },
+      { name: 'to_id', label: paying ? 'Card' : 'To', kind: 'select', numeric: true, quiet: true, options: optionsOf(places), check: (value, v) => (String(value) === String(v.from_id) ? 'Choose a different account.' : '') },
       { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, check: (value, v) => {
         const source = by(v.from_id);
+        const target = by(v.to_id);
+        if (isCredit(target) && parseMoney(value) > target.owed) return `You only owe ${money(target.owed)} on this card.`;
         if (parseMoney(value) + (parseMoney(v.fee) || 0) <= source.free) return '';
         return source.for_goals > 0 ? `Only ${money(Math.max(0, source.free))} here is not saved for a goal.` : `${source.name} has ${money(source.free)}.`;
       } },
       { name: 'fee', label: 'Transfer Fee', kind: 'money', zero: true, hint: 'Recorded as an expense.', show: (v) => [v.from_id, v.to_id].some((id) => by(id).use === 'everyday') },
       { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: notFuture(state.today) },
     ]}
-    onSubmit=${(v) => app.act('Transfer recorded', 'POST', 'transfers', v)} />
-  <p class="hint">Moving your own money is not income or an expense. This only records a transfer you have made.</p>`;
+    onSubmit=${(v) => app.act(isCredit(by(v.to_id)) ? `${by(v.to_id).name} payment recorded` : 'Transfer recorded', 'POST', 'transfers', v)} />
+  <p class="hint">${paying ? 'The purchases were already recorded as spending, so paying the card is not a new expense.' : 'Moving your own money is not income or an expense.'} This only records what you have already done in your bank or app.</p>`;
 }
 
 export const TransferDone = ({ app, transfer }) => html`<${Facts} facts=${[['From', accountName(app.state, transfer.from_id) ?? 'Deleted account'], ['To', accountName(app.state, transfer.to_id) ?? 'Deleted account'], ['Amount', money(transfer.amount)], ['Date', fullDate(transfer.date)]]} />

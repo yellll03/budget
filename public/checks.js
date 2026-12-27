@@ -24,6 +24,9 @@ export function savingProblem(goal, cash, direction) {
 
 // ---------- Warns, and still allows it ----------
 
+/** Four fifths of a budget is used: early enough to slow down. */
+export const nearLimit = (spent, plan) => plan > 0 && spent <= plan && spent >= plan * 0.8;
+
 /** The most useful thing to know before saving this transaction, or ''. `before` is the saved version when editing. */
 export function transactionWarning(state, view, values, before) {
   const amount = parseMoney(values.amount ?? '');
@@ -37,12 +40,18 @@ export function transactionWarning(state, view, values, before) {
 
   if (balanceUnknown(state)) return '';
   const back = before?.type === 'expense' ? before.amount : 0; // editing gives the old amount back first
-  if (amount > view.cash + back) return `This is more than your current balance of ${money(Math.max(0, view.cash + back))}. Check the amount, or update your balance.`;
-  if (amount > view.safe + back) return `This uses ${money(Math.min(amount, amount - view.safe - back))} set aside for your bills and savings.`;
+  const account = view.accounts.find((a) => a.id === Number(values.account_id));
+  const room = account && before?.account_id === account.id ? back : 0;
+  const credit = account?.use === 'credit';
+  if (credit && account.available != null && amount > account.available + room) return `This is ${money(amount - account.available - room)} over the credit limit of ${account.name}.`;
+  if (account && !credit && amount <= view.cash + back && amount > account.balance + room) return `${account.name} only has ${money(Math.max(0, account.balance + room))}. Check the account, or record a transfer first.`;
+  if (!credit && amount > view.cash + back) return `This is more than your current balance of ${money(Math.max(0, view.cash + back))}. Check the amount, or update your balance.`;
+  if (amount > view.safe + back) return `This uses ${money(Math.min(amount, amount - view.safe - back))} set aside for your bills${view.owed > 0 ? ', cards' : ''} and savings.`;
   const plan = view.categories.find((c) => c.id === category);
   if (plan?.cycle_plan && values.date >= view.cycle.start && values.date <= view.cycle.end) {
     const left = plan.left + (before?.category_id === category ? back : 0);
     if (amount > left) return `This puts ${plan.name} ${money(amount - left)} over its budget.`;
+    if (amount < left && nearLimit(plan.spent + amount - (before?.category_id === category ? back : 0), plan.cycle_plan)) return `This leaves ${money(left - amount)} of your ${plan.name} budget until ${shortDate(view.cycle.end)}.`;
   }
   return '';
 }

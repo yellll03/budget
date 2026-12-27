@@ -1,0 +1,127 @@
+// The Savings Jar: pick a small amount, drop it in every day or week, and watch the calendar fill up.
+import { html, useEffect, useRef, useState } from './react.js';
+import { Facts, Form, Icon, Section } from './ui.js';
+import { Coin } from './brand.js';
+import { addDays, addMonths, startOfWeek } from './dates.js';
+import { fullDate, longDate, money, shortDate, symbol } from './format.js';
+import { JAR_AMOUNTS, jarBy } from './money.js';
+import { monthGrid } from './calendar-data.js';
+import { accountField } from './accounts-page.js';
+
+const peso = (centavos) => `${symbol()}${(centavos / 100).toLocaleString('en-PH')}`; // the choices are never hidden
+const everyDay = (jar) => (jar.jar_every === 'week' ? 'a week' : 'a day');
+const biggest = (view) => view.accounts.filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance)[0]?.id ?? null;
+
+/** Drops one coin, from whichever everyday account holds the most unless another is given. */
+export const dropCoin = (app, date = app.state.today, account = biggest(app.view)) =>
+  app.act(`${money(app.view.jar.jar_amount)} dropped in your jar`, 'POST', 'jar/drop', { date, account_id: account }).catch((error) => app.say(error.message));
+
+const ROWS = [5, 4]; // coins side by side, one row then the next
+const place = (i) => {
+  let row = 0;
+  let left = i;
+  while (left >= ROWS[row % 2]) { left -= ROWS[row % 2]; row += 1; }
+  return [42 + (row % 2) * 14.5 + left * 29, 210 - row * 23, ((i * 47) % 30) - 15];
+};
+const MOST = 27; // the jar looks full from here on
+
+/** The jar itself. When there is one more coin than before, it falls in. */
+function JarPicture({ count }) {
+  const before = useRef(count);
+  const falling = count > before.current;
+  useEffect(() => { before.current = count; }, [count]);
+  const shown = Math.min(count, MOST);
+  return html`<svg class="jar-picture" viewBox="0 0 200 240" role="img" aria-label=${`A jar with ${count} ${count === 1 ? 'coin' : 'coins'}`}>
+    <path d="M44 44H156V52C156 60 178 66 178 86V204a24 24 0 0 1-24 24H46a24 24 0 0 1-24-24V86C22 66 44 60 44 52Z" fill="#fffdf8" stroke="#c9bdb3" stroke-width="3" />
+    ${Array.from({ length: shown }, (_, i) => { const [x, y, turn] = place(i); return html`<g key=${`${i}-${i === shown - 1 ? count : ''}`} class=${falling && i === shown - 1 ? 'coin falls' : 'coin'}><g transform=${`translate(${x} ${y}) rotate(${turn}) scale(.25)`}><circle r="62" fill="#b9780c" /><${Coin} /></g></g>`; })}
+    <path d="M36 92V196" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".75" fill="none" />
+    <path d="M38 28H162a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H38a6 6 0 0 1-6-6V34a6 6 0 0 1 6-6Z" fill="var(--brand)" /><rect x="78" y="28" width="44" height="7" rx="3.500" fill="var(--brand-deep)" /></svg>`;
+}
+
+/** Choosing how much and how often, with what it could become. */
+export function JarForm({ app, jar }) {
+  const { view, state } = app;
+  const [amount, setAmount] = useState(jar?.jar_amount ?? 5000);
+  const plan = (v) => ({ jar_amount: amount, jar_every: v.jar_every });
+  return html`<fieldset class="field"><legend>How much each time?</legend><div class="coins">${JAR_AMOUNTS.map((n) => html`<label key=${n}><input type="radio" name="jar-amount" checked=${amount === n} onChange=${() => setAmount(n)} /><span>${peso(n)}</span></label>`)}</div></fieldset>
+    <${Form} submit=${jar ? 'Save Changes' : 'Start My Jar'} initial=${{ jar_every: jar?.jar_every ?? 'day', account_id: jar ? jar.account_id : state.accounts.find((a) => a.use === 'savings' && a.counted)?.id }}
+      fields=${[{ name: 'jar_every', label: 'How often?', kind: 'choice', options: [['day', 'Every day'], ['week', 'Every week']] }, ...accountField(view, 'savings', 'Keep Money In')]}
+      onSubmit=${(v) => app.act(jar ? 'Changes saved' : 'Your jar is ready', 'PUT', 'jar', { amount, every: v.jar_every, account_id: v.account_id ?? null })}
+      remove=${jar && { what: 'Jar', question: `Delete your jar? The ${money(jar.saved)} in it returns to your balance.`, run: () => app.act('Jar deleted', 'DELETE', `goals/${jar.id}`) }}>
+      ${(v) => html`<p class="forecast" role="status">You could save <strong>${peso(jarBy(state, plan(v), addDays(state.today, 29)).more)}</strong> in 30 days and <strong>${peso(jarBy(state, plan(v), addDays(addMonths(state.today, 12), -1)).more)}</strong> in a year.</p>`}<//>`;
+}
+
+function JarCalendar({ app, jar }) {
+  const { state } = app;
+  const { today, settings } = state;
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const move = (by) => setMonth(addMonths(`${month}-01`, by).slice(0, 7));
+  const last = addDays(addMonths(`${month}-01`, 1), -1);
+  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const inMonth = [...jar.drops].filter(([date]) => date.startsWith(month)).reduce((n, [, amount]) => n + amount, 0);
+  const planned = (date) => date > today && (jar.jar_every === 'day' || date === startOfWeek(date, settings.week_start));
+  const title = shortDate(`${month}-01`, true);
+  return html`<section class="jar-calendar" aria-labelledby="jar-month">
+    <div class="month-head"><h2 id="jar-month">${title}</h2><div class="buttons">
+      ${month !== today.slice(0, 7) && html`<button type="button" class="small" onClick=${() => setMonth(today.slice(0, 7))}>Today</button>`}
+      <button type="button" class="icon-button" aria-label="Previous month" onClick=${() => move(-1)}><${Icon} name="back" size="18" /></button>
+      <button type="button" class="icon-button" aria-label="Next month" onClick=${() => move(1)}><${Icon} name="next" size="18" /></button></div></div>
+    <p class="jar-line" aria-live="polite"><span>Saved this month <strong class="num">${money(inMonth)}</strong></span>
+      ${last >= today && html`<span>Possible in the jar by ${fullDate(last)} <strong class="num">${money(jarBy(state, jar, last).total)}</strong></span>`}</p>
+    <div class="weekdays" aria-hidden="true">${names.map((_, i) => html`<span key=${i}>${names[(settings.week_start + i) % 7]}</span>`)}</div>
+    <div class="jar-days">${monthGrid(month, settings.week_start).map((date) => {
+      if (!date.startsWith(month)) return html`<span key=${date} />`;
+      const amount = jar.drops.get(date) ?? 0;
+      const shade = amount ? `s${Math.min(3, Math.max(1, Math.round(amount / jar.jar_amount)))}` : planned(date) ? 'plan' : '';
+      const inner = html`<b>${Number(date.slice(8))}</b><small class="num">${amount ? money(amount) : ''}</small>`;
+      const look = `jar-day ${shade} ${date === today ? 'today' : ''}`;
+      return date > today ? html`<span key=${date} class=${look}>${inner}</span>`
+        : html`<button type="button" key=${date} class=${look} aria-label=${`${longDate(date)}: ${amount ? `${money(amount)} saved` : 'nothing saved'}`} onClick=${() => app.open('jar-day', { date })}>${inner}</button>`;
+    })}</div>
+    <div class="legend"><span><i class="shade s1" />Saved</span><span><i class="shade s3" />Saved more than once</span><span><i class="shade plan" />Still to come</span></div></section>`;
+}
+
+export function JarPage({ app }) {
+  const { state, view } = app;
+  const { jar } = view;
+  const [account, setAccount] = useState(biggest(view));
+  const [busy, setBusy] = useState(false);
+  if (!jar) {
+    return html`<div class="jar-start"><${JarPicture} count=${3} /><section><h2>Start a Savings Jar</h2><p class="lead">Drop in a small amount every day or every week. Each one shades a day on your calendar.</p><${JarForm} app=${app} /></section></div>`;
+  }
+  const sources = view.accounts.filter((a) => a.use === 'everyday');
+  const year = addDays(addMonths(state.today, 12), -1);
+  const monthEnd = addDays(addMonths(`${state.today.slice(0, 7)}-01`, 1), -1);
+  const drop = async () => { setBusy(true); await dropCoin(app, state.today, sources.some((a) => a.id === account) ? account : biggest(view)); setBusy(false); };
+  return html`<div class="jar-page">
+    <div class="jar-top"><section class="jar-now"><${JarPicture} count=${jar.count} />
+        <div><h2>In Your Jar</h2><p class="figure num" aria-live="polite">${money(jar.saved)}</p>
+          <p class="lead">${money(jar.jar_amount)} ${everyDay(jar)}${jar.streak > 1 ? `, ${jar.streak} ${jar.jar_every === 'week' ? 'weeks' : 'days'} in a row` : ''}</p>
+          <div class="buttons"><button type="button" class="add with-icon" disabled=${busy} onClick=${drop}><${Icon} name="plus" size="18" />Drop ${money(jar.jar_amount)}${jar.done ? ' More' : ''}</button></div>
+          ${jar.done && html`<p class="reached"><${Icon} name="check" size="18" />Done for ${jar.jar_every === 'week' ? 'this week' : 'today'}</p>`}
+          ${sources.length > 1 && html`<label class="jar-from">Take from <span class="select"><select value=${account ?? ''} onChange=${(e) => setAccount(Number(e.target.value))}>${sources.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}, ${money(a.balance)}</option>`)}</select><${Icon} name="down" size="18" /></span></label>`}</div></section>
+      <${Section} title="Your Possible Savings" action=${html`<button type="button" class="link" onClick=${() => app.open('jar')}>Change Plan</button>`}>
+        <${Facts} facts=${[[`By ${fullDate(monthEnd)}`, money(jarBy(state, jar, monthEnd).total)], [`By ${fullDate(year)}`, money(jarBy(state, jar, year).total)]]} />
+        <p class="hint">If you drop ${money(jar.jar_amount)} ${everyDay(jar)} and do not miss one.</p>
+        ${jar.saved > 0 && html`<button type="button" class="small" onClick=${() => app.open('move', { goal: jar, direction: 'out' })}>Take Money Out</button>`}<//></div>
+    <${JarCalendar} app=${app} jar=${jar} /></div>`;
+}
+
+/** One day on the jar's calendar: add what was missed, or take back a mistake. */
+export function JarDay({ app, date }) {
+  const { jar } = app.view;
+  const amount = jar?.drops.get(date) ?? 0;
+  if (!jar) return null;
+  return html`<${Facts} facts=${[['Saved on this day', money(amount)]]} />
+    <${Form} submit=${`Drop ${money(jar.jar_amount)}`} initial=${{ account_id: biggest(app.view) }} fields=${accountField(app.view, 'everyday', 'Take From')}
+      onSubmit=${(v) => app.act(`${money(jar.jar_amount)} dropped in your jar`, 'POST', 'jar/drop', { date, account_id: v.account_id ?? null })}
+      secondary=${amount > 0 && html`<button type="button" class="link" onClick=${() => app.act('Taken back out of your jar', 'POST', 'jar/take-back', { date }).catch((error) => app.say(error.message))}>Take Back ${money(amount)}</button>`} />`;
+}
+
+/** The way in from the Goals page. */
+export function JarLink({ app }) {
+  const { jar } = app.view;
+  return html`<button type="button" class="jar-link" onClick=${() => app.go('jar')}><span class="badge" aria-hidden="true"><${Icon} name="jar" size="20" /></span>
+    <span class="grow"><strong>Savings Jar</strong><small>${jar ? `${money(jar.jar_amount)} ${everyDay(jar)}${jar.done ? '' : jar.jar_every === 'week' ? ', not yet this week' : ', not yet today'}` : 'Save a little every day or every week'}</small></span>
+    ${jar && html`<span class="num">${money(jar.saved)}</span>`}<${Icon} name="next" size="18" /></button>`;
+}

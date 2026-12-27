@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { addDays, addMonths, dayOf, isDate, nextDate } from './dates.js';
 import { inTransaction } from './db.js';
-import { amountDue, overview, paidTowards, splitPayments } from '../public/money.js';
+import { JAR_AMOUNTS, amountDue, overview, paidTowards, splitPayments } from '../public/money.js';
 
 export class InputError extends Error {
   /** fields says which form fields are wrong: { email: 'Enter your email address.' } */
@@ -18,6 +18,7 @@ const wrong = (field, message, status = 400) => new InputError(message, status, 
 
 const MAX_AMOUNT = 100_000_000_00; // 100 million, in centavos
 const TABLES = ['settings', 'accounts', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves', 'transfers', 'notes']; // parents first
+const CARD_COLORS = ['burgundy', 'navy', 'green', 'plum', 'ink', 'gold'];
 const CURRENCIES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD', 'CAD'];
 
 // ---------- Checking input ----------
@@ -72,12 +73,14 @@ export function createBudget(db, today) {
     return find('categories', value, 'category').id;
   }
 
-  /** Spending and income use everyday accounts; goals are kept in savings accounts. */
+  /** Income goes to everyday accounts, spending comes from those or a credit card, and goals are kept in savings accounts. */
   function accountId(value, use, field = 'account_id') {
     if (value == null) return null;
     if (!Number.isInteger(value)) throw wrong(field, 'Choose an account from the list.');
     const account = find('accounts', value, 'account');
-    if (account.use !== use) throw wrong(field, use === 'everyday' ? 'Choose an everyday account.' : 'Choose a savings account.');
+    if (account.use !== use && !(use === 'spending' && ['everyday', 'credit'].includes(account.use))) {
+      throw wrong(field, { everyday: 'Choose an everyday account.', savings: 'Choose a savings account.', spending: 'Choose an everyday account or a credit card.' }[use]);
+    }
     return account.id;
   }
 
@@ -232,7 +235,8 @@ export function createBudget(db, today) {
   }
   /** Money on hand right now, savings goals left out. The same sum as overview() in money.js. */
   const cashNow = () => one(`SELECT (SELECT opening_cash FROM settings)
-      + (SELECT COALESCE(SUM(CASE type WHEN 'income' THEN amount ELSE -amount END), 0) FROM transactions)
+      + (SELECT COALESCE(SUM(CASE type WHEN 'income' THEN amount ELSE -amount END), 0) FROM transactions
+          WHERE account_id IS NULL OR account_id NOT IN (SELECT id FROM accounts WHERE use = 'credit'))
       - (SELECT COALESCE(SUM(amount), 0) FROM goal_moves)
       + (SELECT COALESCE(SUM(cash_change), 0) FROM transfers) AS total`).total;
 
@@ -256,7 +260,7 @@ export function createBudget(db, today) {
     const old = id == null ? null : find('transactions', id, 'transaction');
     const values = [type, money(input.amount), pastDate(input.date, today(), 'date', old?.date), optionalText(input.note, 'note', 120),
       type === 'expense' ? categoryId(input.category_id) : null,
-      'account_id' in input ? accountId(input.account_id, 'everyday') : old?.account_id ?? null];
+      accountId('account_id' in input ? input.account_id : old?.account_id, type === 'expense' ? 'spending' : 'everyday')];
     if (!old) {
       run('INSERT INTO transactions (type, amount, date, note, category_id, account_id) VALUES (?, ?, ?, ?, ?, ?)', ...values);
       return;
@@ -329,6 +333,39 @@ export function createBudget(db, today) {
       id, direction === 'in' ? amount : -amount, today(), accountId(input.account_id, 'everyday'), goal.account_id);
   }
 
+  // ---------- The savings jar ----------
+
+  const findJar = () => one('SELECT * FROM goals WHERE jar_amount IS NOT NULL');
+  function theJar() {
+    const jar = findJar();
+    if (!jar) throw new InputError('Start a savings jar first.', 404);
+    return jar;
+  }
+  function saveJar(input) {
+    const amount = oneOf(input.amount, JAR_AMOUNTS, 'amount');
+    const every = oneOf(input.every, ['day', 'week'], 'every');
+    const kept = accountId(input.account_id, 'savings');
+    const target = amount * (every === 'day' ? 365 : 52); // a year of drops
+    const old = findJar();
+    if (old) run('UPDATE goals SET jar_amount = ?, jar_every = ?, target = ? WHERE id = ?', amount, every, target, old.id);
+    keepGoalIn(old?.id ?? insert("INSERT INTO goals (name, target, jar_amount, jar_every) VALUES ('Savings Jar', ?, ?, ?)", target, amount, every), kept);
+  }
+  function dropInJar(input) {
+    const jar = theJar();
+    const on = pastDate(input.date, today());
+    if (jar.jar_amount > cashNow()) throw wrong('amount', 'That’s more than your current balance.');
+    run('INSERT INTO goal_moves (goal_id, amount, date, account_id, kept_in) VALUES (?, ?, ?, ?, ?)',
+      jar.id, jar.jar_amount, on, accountId(input.account_id, 'everyday'), jar.account_id);
+  }
+  /** Removes everything dropped on one day, as if it never happened. */
+  function takeBack(input) {
+    const jar = theJar();
+    const on = date(input.date);
+    const total = (where, ...args) => one(`SELECT COALESCE(SUM(amount), 0) AS total FROM goal_moves WHERE goal_id = ? ${where}`, jar.id, ...args).total;
+    if (total('AND amount > 0 AND date = ?', on) > total('')) throw new InputError('Some of that money was already taken out of the jar.', 409);
+    run('DELETE FROM goal_moves WHERE goal_id = ? AND amount > 0 AND date = ?', jar.id, on);
+  }
+
   // ---------- Accounts: where the money is kept ----------
 
   const balanceOf = (id) => overview(getState()).accounts.find((a) => a.id === id);
@@ -361,29 +398,39 @@ export function createBudget(db, today) {
     const old = id == null ? null : find('accounts', id, 'account');
     const next = { ...old, ...input };
     const name = text(next.name, 'name', 40);
-    const type = oneOf(next.type, ['ewallet', 'bank', 'cash'], 'type');
+    const type = oneOf(next.type, ['ewallet', 'bank', 'cash', 'credit'], 'type');
+    if (old && (type === 'credit') !== (old.use === 'credit')) throw wrong('type', 'Add a new account to change to or from a credit card.');
+    const color = oneOf(next.color || '', ['', ...CARD_COLORS], 'color');
+    const limit = type === 'credit' ? optionalMoney(next.credit_limit, 'credit_limit') : null;
+    const dueDay = type === 'credit' ? next.due_day ?? null : null;
+    if (dueDay != null && (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31)) throw wrong('due_day', 'Enter a day from 1 to 31.');
     const counted = next.counted === false || next.counted === 0 ? 0 : 1;
     const goals = input.goal_ids ?? [];
     if (!Array.isArray(goals) || goals.length > 200) throw new InputError('Those goals are not valid.');
     const clash = one('SELECT id FROM accounts WHERE name = ? COLLATE NOCASE', name);
     if (clash && clash.id !== id) throw wrong('name', `You already have an account called ${name}.`);
     if (old) {
-      run('UPDATE accounts SET name = ?, type = ?, counted = ? WHERE id = ?', name, type, counted, id);
+      run('UPDATE accounts SET name = ?, type = ?, counted = ?, color = ?, credit_limit = ?, due_day = ? WHERE id = ?', name, type, counted, color, limit, dueDay, id);
       if (goals.length && old.use !== 'savings') throw new InputError('Goals are kept in savings accounts.');
       for (const goal of goals) keepGoalIn(goal, id);
       return;
     }
     if (one('SELECT COUNT(*) AS total FROM accounts').total >= 40) throw new InputError('You have reached 40 accounts.');
-    const use = oneOf(input.use, ['everyday', 'savings'], 'use');
+    const use = type === 'credit' ? 'credit' : oneOf(input.use, ['everyday', 'savings'], 'use');
     const amount = balance(input.balance);
     if (goals.length && use !== 'savings') throw new InputError('Goals are kept in savings accounts.');
-    const made = insert('INSERT INTO accounts (name, type, use, counted, opening, checked) VALUES (?, ?, ?, ?, ?, ?)',
-      name, type, use, counted, use === 'savings' ? amount : 0, today());
+    const made = insert('INSERT INTO accounts (name, type, use, counted, opening, checked, color, credit_limit, due_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      name, type, use, counted, { savings: amount, credit: -amount, everyday: 0 }[use], today(), color, limit, dueDay);
     if (use === 'everyday') adjustEveryday(made, amount, false);
     for (const goal of goals) keepGoalIn(goal, made);
   }
   function deleteAccount(id) {
-    find('accounts', id, 'account');
+    const account = find('accounts', id, 'account');
+    if (account.use === 'credit') {
+      // Its purchases stay as spending. They never came out of cash, so cash must not drop when the card is gone.
+      const spent = one("SELECT COALESCE(SUM(CASE type WHEN 'expense' THEN amount ELSE -amount END), 0) AS total FROM transactions WHERE account_id = ?", id).total;
+      run('UPDATE settings SET opening_cash = opening_cash + ?', spent);
+    }
     run('DELETE FROM accounts WHERE id = ?', id);
   }
 
@@ -393,7 +440,13 @@ export function createBudget(db, today) {
     const actual = balance(input.balance);
     const now = balanceOf(id);
     if (account.use === 'everyday') adjustEveryday(id, actual - now.balance, input.how === 'record');
-    else {
+    else if (account.use === 'credit') {
+      // `actual` is what the card says is owed.
+      const more = actual + now.balance;
+      if (more > 0 && input.how === 'record') {
+        run("INSERT INTO transactions (type, amount, date, note, account_id) VALUES ('expense', ?, ?, 'Balance check', ?)", more, today(), id);
+      } else run('UPDATE accounts SET opening = opening - ? WHERE id = ?', more, id);
+    } else {
       if (actual < now.for_goals) throw wrong('balance', 'Your goals keep more than that here. Withdraw from the goal first.');
       run('UPDATE accounts SET opening = opening + ? WHERE id = ?', actual - now.balance, id);
     }
@@ -410,17 +463,19 @@ export function createBudget(db, today) {
     const from = pickAccount('from_id');
     const to = pickAccount('to_id');
     if (from.id === to.id) throw wrong('to_id', 'Choose a different account.');
+    if (from.use === 'credit') throw wrong('from_id', 'Choose where the money came from. A credit card can only be paid.');
     const amount = money(input.amount);
+    if (to.use === 'credit' && amount > to.owed) throw wrong('amount', `That’s more than you owe on ${to.name}.`);
     const on = pastDate(input.date, today());
     const fee = optionalMoney(input.fee, 'fee') ?? 0;
-    if (fee && from.use === 'savings' && to.use === 'savings') throw wrong('fee', 'Add the fee as an expense from an everyday account.');
+    if (fee && from.use === 'savings' && to.use !== 'everyday') throw wrong('fee', 'Add the fee as an expense from an everyday account.');
     // A fee on money leaving savings passes through the everyday account that pays it.
     const moved = amount + (from.use === 'savings' ? fee : 0);
     if (moved > from.free) {
       throw wrong('amount', from.for_goals > 0 ? 'Part of this account is saved for a goal. Withdraw it from the goal first.' : `That’s more than ${from.name} has.`);
     }
     if (from.use === 'everyday' && amount + fee > from.free) throw wrong('amount', `That’s more than ${from.name} has.`);
-    const cashChange = from.use === to.use ? 0 : from.use === 'everyday' ? -moved : moved;
+    const cashChange = (to.use === 'everyday' ? moved : 0) - (from.use === 'everyday' ? moved : 0);
     run('INSERT INTO transfers (from_id, to_id, amount, cash_change, date) VALUES (?, ?, ?, ?, ?)', from.id, to.id, moved, cashChange, on);
     if (fee) {
       run("INSERT INTO transactions (type, amount, date, note, account_id) VALUES ('expense', ?, ?, 'Transfer fee', ?)",
@@ -505,7 +560,7 @@ export function createBudget(db, today) {
     const amount = money(input.amount);
     if (amount > amountDue(bill) - paidTowards(billState(), bill)) throw wrong('amount', 'That’s more than what’s left to pay.');
     run(`INSERT INTO transactions (type, amount, date, note, category_id, bill_id, bill_due, account_id) VALUES ('expense', ?, ?, ?, ?, ?, ?, ?)`,
-      amount, pastDate(input.date, today()), bill.name, bill.category_id, bill.id, bill.due_date, accountId(input.account_id, 'everyday'));
+      amount, pastDate(input.date, today()), bill.name, bill.category_id, bill.id, bill.due_date, accountId(input.account_id, 'spending'));
     settleBill(id, bill.due_date);
   }
 
@@ -572,16 +627,16 @@ export function createBudget(db, today) {
     }));
     run("DELETE FROM categories WHERE plan IS NULL");
     // Salary lands in the bank, then some moves to GCash and cash for the month.
-    const account = (name, type, use, opening = 0, counted = 1, checked = payday) => insert(
-      'INSERT INTO accounts (name, type, use, counted, opening, checked) VALUES (?, ?, ?, ?, ?, ?)', name, type, use, counted, opening, checked);
+    const account = (name, type, use, color, opening = 0, counted = 1, checked = payday) => insert(
+      'INSERT INTO accounts (name, type, use, color, counted, opening, checked) VALUES (?, ?, ?, ?, ?, ?, ?)', name, type, use, color, counted, opening, checked);
     const orders = [[27, 265], [24, 240], [20, 310], [17, 255], [13, 270], [10, 245], [6, 265]];
     const history = orders.reduce((total, [, amount]) => total + peso(amount), 0) + 11 * peso(240);
-    const bdo = account('BDO Savings', 'bank', 'savings');
-    const maya = account('Maya Savings', 'ewallet', 'savings', 0, 1, addDays(now, -40));
-    account('SeaBank, for family', 'bank', 'savings', peso(5000), 0);
-    const bpi = account('BPI Payroll', 'bank', 'everyday');
-    const gcash = account('GCash', 'ewallet', 'everyday', history, 1, now);
-    const wallet = account('Cash on hand', 'cash', 'everyday', 0, 1, now);
+    const bdo = account('BDO Savings', 'bank', 'savings', 'navy');
+    const maya = account('Maya Savings', 'ewallet', 'savings', 'green', 0, 1, addDays(now, -40));
+    account('SeaBank, for family', 'bank', 'savings', 'plum', peso(5000), 0);
+    const bpi = account('BPI Payroll', 'bank', 'everyday', 'burgundy');
+    const gcash = account('GCash', 'ewallet', 'everyday', 'navy', history, 1, now);
+    const wallet = account('Cash on hand', 'cash', 'everyday', 'gold', 0, 1, now);
     for (const [to, amount] of [[gcash, 6500], [wallet, 2000]]) {
       run('INSERT INTO transfers (from_id, to_id, amount, cash_change, date) VALUES (?, ?, ?, 0, ?)', bpi, to, peso(amount), payday);
     }
@@ -626,7 +681,7 @@ export function createBudget(db, today) {
 
   const changes = {
     saveSettings, saveCategory, deleteCategory, savePlans, saveIncome, deleteIncome, receiveIncome,
-    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveBill, deleteBill, payBill,
+    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveJar, dropInJar, takeBack, saveBill, deleteBill, payBill,
     saveAccount, deleteAccount, checkBalance, transfer, deleteTransfer, saveNote, deleteNote, setUp, erase, loadSample,
   };
   return { getState: () => ({ state: getState() }), once, undo, ...Object.fromEntries(Object.entries(changes).map(([name, fn]) => [name, change(fn)])) };

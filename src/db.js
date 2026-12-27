@@ -64,7 +64,7 @@ const SCHEMA = `
 
 const STARTER_CATEGORIES = ['Food', 'Transport', 'School', 'Load and data', 'Fun', 'Other'];
 
-const VERSION = 6;
+const VERSION = 7;
 
 const MONTRA = `
   ALTER TABLE categories RENAME COLUMN weekly_limit TO plan;
@@ -138,6 +138,31 @@ const ACCOUNTS = `
   ALTER TABLE goal_moves ADD COLUMN kept_in INTEGER REFERENCES accounts(id) ON DELETE SET NULL;    -- the savings side
 `;
 
+// Credit cards: money owed, kept apart from cash. SQLite can't change a CHECK, so the table is copied into a new one.
+const CARDS = `
+  CREATE TABLE accounts_new (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    type         TEXT NOT NULL CHECK (type IN ('ewallet', 'bank', 'cash', 'credit')),
+    use          TEXT NOT NULL CHECK (use IN ('everyday', 'savings', 'credit')),
+    counted      INTEGER NOT NULL DEFAULT 1,
+    opening      INTEGER NOT NULL DEFAULT 0, -- below zero on a credit card: what was already owed
+    checked      TEXT NOT NULL,
+    color        TEXT NOT NULL DEFAULT '',   -- empty means the usual color for its type
+    credit_limit INTEGER CHECK (credit_limit > 0),
+    due_day      INTEGER CHECK (due_day BETWEEN 1 AND 31),
+    CHECK ((type = 'credit') = (use = 'credit'))
+  );
+  INSERT INTO accounts_new (id, name, type, use, counted, opening, checked)
+    SELECT id, name, type, use, counted, opening, checked FROM accounts;
+  DROP TABLE accounts;
+  ALTER TABLE accounts_new RENAME TO accounts;
+
+  -- The savings jar is one goal with a fixed amount to drop in. Its money is protected like any other goal's.
+  ALTER TABLE goals ADD COLUMN jar_amount INTEGER CHECK (jar_amount > 0);
+  ALTER TABLE goals ADD COLUMN jar_every TEXT CHECK (jar_every IN ('day', 'week'));
+`;
+
 function upgradeToMontra(db, today) {
   const old = db.prepare('SELECT weekly_allowance, week_start FROM settings').get();
   const used = old.weekly_allowance != null || Boolean(db.prepare(`
@@ -167,6 +192,10 @@ export function openDatabase(file, today) {
   if (existing && version < 4 && !existsSync(`${file}.before-montra`)) copyFileSync(file, `${file}.before-montra`);
 
   if (existing && version === 5 && !existsSync(`${file}.before-accounts`)) copyFileSync(file, `${file}.before-accounts`);
+  if (existing && version === 6 && !existsSync(`${file}.before-cards`)) copyFileSync(file, `${file}.before-cards`);
+
+  // Off while the accounts table is replaced, so the entries that point at it keep their account.
+  db.exec('PRAGMA foreign_keys = OFF;');
 
   inTransaction(db, () => {
     if (version < 4) {
@@ -179,9 +208,12 @@ export function openDatabase(file, today) {
       upgradeToMontra(db, today);
     }
     if (version < 5) db.exec(NOTES);
-    db.exec(ACCOUNTS);
+    if (version < 6) db.exec(ACCOUNTS);
+    db.exec(CARDS);
+    if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('The upgrade left records without an account.');
     db.exec(`PRAGMA user_version = ${VERSION}`);
   });
+  db.exec('PRAGMA foreign_keys = ON;');
   return db;
 }
 

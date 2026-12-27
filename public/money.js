@@ -111,13 +111,51 @@ export function goalProgress(state, goal, cycle) {
   };
 }
 
+// ---------- The savings jar ----------
+
+export const JAR_AMOUNTS = [2000, 5000, 10000, 20000, 50000, 100000];
+
+/** The jar with what was dropped on each day. Null until the person starts one. */
+export function jarView(state) {
+  const goal = state.goals.find((g) => g.jar_amount);
+  if (!goal) return null;
+  const drops = new Map();
+  const coins = state.moves.filter((m) => m.goal_id === goal.id && m.amount > 0);
+  for (const { date, amount } of coins) drops.set(date, (drops.get(date) ?? 0) + amount);
+  // One turn is a day, or a week that starts on the person's own first day.
+  const turn = (date) => (goal.jar_every === 'week' ? startOfWeek(date, state.settings.week_start) : date);
+  const turns = new Set([...drops.keys()].map(turn));
+  const now = turn(state.today);
+  const step = goal.jar_every === 'week' ? -7 : -1;
+  let streak = 0;
+  for (let at = turns.has(now) ? now : addDays(now, step); turns.has(at); at = addDays(at, step)) streak += 1;
+  return { ...goal, drops, count: coins.length, saved: savedIn(state, goal.id), done: turns.has(now), streak };
+}
+
+/** What the jar could hold on a later date if no turn is missed, this one included when it is still open. */
+export function jarBy(state, jar, date) {
+  const left = jar.jar_every === 'week' ? Math.floor(daysBetween(startOfWeek(state.today, state.settings.week_start), date) / 7) : daysBetween(state.today, date);
+  const more = Math.max(0, left + (jar.done ? 0 : 1)) * jar.jar_amount;
+  return { more, total: (jar.saved ?? 0) + more };
+}
+
 // ---------- Accounts ----------
+
+/** The next time a day of the month comes around, today included. The 31st becomes the last day of short months. */
+export function nextDueDay(today, day) {
+  const date = addMonths(today, 0, day);
+  return date >= today ? date : addMonths(today, 1, day);
+}
+
+/** Buying on a credit card adds to what is owed. Cash only leaves when the card is paid. */
+const creditIds = (state) => new Set((state.accounts ?? []).filter((a) => a.use === 'credit').map((a) => a.id));
 
 /**
  * What each account holds, and what is left over once everyone's money has a place.
  *   loose       everyday money not in any account (below zero when spending was recorded without one)
  *   loose_goals goal money not in any account
- *   net         what is counted, less the bills that are already owed
+ *   owed        what counted credit cards are owed; their balance is below zero while there is something to pay
+ *   net         what is counted, less the bills and cards that are already owed
  */
 export function accountBalances(state, cash, reserved) {
   const { accounts = [], transfers = [] } = state;
@@ -129,6 +167,11 @@ export function accountBalances(state, cash, reserved) {
       - sum(state.moves.filter((m) => m.account_id === id), (m) => m.amount)
       + sum(transfers.filter((t) => t.to_id === id), (t) => t.amount)
       - sum(transfers.filter((t) => t.from_id === id), (t) => t.amount);
+    if (account.use === 'credit') {
+      const owed = Math.max(0, -balance);
+      return { ...account, balance, owed, for_goals: 0, free: 0, available: account.credit_limit == null ? null : account.credit_limit + balance,
+        due: owed && account.due_day ? nextDueDay(state.today, account.due_day) : null };
+    }
     return { ...account, balance, for_goals: forGoals, free: balance - forGoals };
   });
   const total = (rows) => sum(rows, (a) => a.balance);
@@ -136,12 +179,14 @@ export function accountBalances(state, cash, reserved) {
   const savings = list.filter((a) => a.use === 'savings');
   const loose = cash - total(everyday);
   const looseGoals = sum(state.moves.filter((m) => m.kept_in == null), (m) => m.amount);
-  const all = total(list) + loose + looseGoals;
-  const notCounted = total(list.filter((a) => !a.counted));
+  const money = list.filter((a) => a.use !== 'credit');
+  const all = total(money) + loose + looseGoals;
+  const notCounted = total(money.filter((a) => !a.counted));
+  const owed = 0 - total(list.filter((a) => a.use === 'credit' && a.counted));
   return {
-    accounts: list, loose, loose_goals: looseGoals, all_money: all, not_counted: notCounted, net: all - notCounted - reserved,
+    accounts: list, loose, loose_goals: looseGoals, all_money: all, not_counted: notCounted, owed, net: all - notCounted - reserved - owed,
     net_savings_part: total(savings.filter((a) => a.counted)) + looseGoals,
-    net_everyday_part: total(everyday.filter((a) => a.counted)) + loose - reserved,
+    net_everyday_part: total(everyday.filter((a) => a.counted)) + loose - reserved - owed,
   };
 }
 
@@ -155,14 +200,17 @@ export function overview(state) {
 
   const protectedSavings = sum(state.moves, (m) => m.amount);
   // Money moved to savings leaves cash once, here. It is never also an expense.
-  const cash = state.settings.opening_cash + total(state.transactions, 'income') - total(state.transactions, 'expense') - protectedSavings
+  const onCredit = creditIds(state);
+  const cash = state.settings.opening_cash + total(state.transactions, 'income') - total(state.transactions.filter((t) => !onCredit.has(t.account_id)), 'expense') - protectedSavings
     + sum(state.transfers ?? [], (t) => t.cash_change);
 
   const due = obligations(state, until);
   const reserved = sum(due, (item) => item.left);
-  const goals = state.goals.map((goal) => goalProgress(state, goal, cycle));
+  const jar = jarView(state);
+  const goals = state.goals.filter((goal) => !goal.jar_amount).map((goal) => goalProgress(state, goal, cycle));
   const toSave = sum(goals, (goal) => goal.still_to_save);
-  const safe = cash - reserved - toSave;
+  const accounts = accountBalances(state, cash, reserved);
+  const safe = cash - reserved - toSave - Math.max(0, accounts.owed);
   const days = Math.max(1, daysBetween(state.today, until) + 1);
 
   const everyday = inCycle.filter((t) => t.type === 'expense' && !t.bill_due);
@@ -176,15 +224,15 @@ export function overview(state) {
   const billsPaid = total(inCycle.filter((t) => t.bill_due), 'expense');
 
   return {
-    ...accountBalances(state, cash, reserved),
+    ...accounts,
     cycle, until, days, cash, reserved, to_save: toSave, safe,
     per_day: safe > 0 ? Math.floor(safe / days) : 0,
     received: total(inCycle, 'income'), spent: total(inCycle, 'expense'), protected_savings: protectedSavings,
-    due, goals, categories,
+    due, goals, jar, categories,
     uncategorised: sum(everyday.filter((t) => t.category_id == null), (t) => t.amount),
     everyday_plan: everydayPlan, everyday_spent: sum(everyday, (t) => t.amount),
     bills_paid: billsPaid, bills_plan: billsPaid + reserved,
-    savings_plan: sum(goals, (g) => Math.max(g.planned, g.put_in)),
+    savings_plan: sum(goals, (g) => Math.max(g.planned, g.put_in)) + (jar ? Math.max(0, savedIn(state, jar.id, cycle)) : 0),
     unplanned: safe - everydayLeft, // money with no job yet; negative when plans add up to more than there is
   };
 }

@@ -11,10 +11,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { openAccounts } from '../src/accounts.js';
 import { nextDate, startOfWeek, todayIn } from '../src/dates.js';
 import { calendarDays, lookAhead, monthGrid } from '../public/calendar-data.js';
-import { overview, purchase, splitPayments, obligations } from '../public/money.js';
+import { jarBy, overview, purchase, splitPayments, obligations } from '../public/money.js';
 import { openDatabase } from '../src/db.js';
 import { openDatabase as openOldDatabase } from './v3-db.js';
 import { openDatabase as openVersion5 } from './v5-db.js';
+import { openDatabase as openVersion6 } from './v6-db.js';
 
 // Every test runs on Wednesday 14 January 2026 with a fresh temporary
 // folder, signed in as "tester".
@@ -404,6 +405,108 @@ describe('accounts and net savings', () => {
     const v = overview(createBudget(db, () => today).getState().state);
     assert.deepEqual([v.cash, v.protected_savings, v.net], [86000, 5000, 91000]);
     db.close();
+  });
+  it('treats a credit card as money owed, not as cash', async () => {
+    await earn(P(10000));
+    await add('BPI', P(10000));
+    await api('POST', '/api/accounts', { name: 'Visa', type: 'credit', balance: P(1000), credit_limit: P(20000), due_day: 20 });
+    let v = await view();
+    assert.deepEqual([v.cash, v.owed, v.safe, v.net, v.loose], [P(10000), P(1000), P(9000), P(9000), 0]);
+    const card = named(v, 'Visa');
+    assert.deepEqual([card.owed, card.available, card.due], [P(1000), P(19000), '2026-01-20']);
+
+    // Buying on it is spending today, but the cash is still there.
+    await spend(P(500), { account_id: card.id });
+    v = await view();
+    assert.deepEqual([v.cash, v.owed, v.safe, v.net, v.spent], [P(10000), P(1500), P(8500), P(8500), P(500)]);
+    assert.equal(v.net_savings_part + v.net_everyday_part, v.net);
+
+    // Paying it moves cash and the debt together, and is not spending a second time.
+    const pay = (amount) => api('POST', '/api/transfers', { from_id: named(v, 'BPI').id, to_id: card.id, amount, date: today });
+    assert.equal((await pay(P(1600))).status, 400);
+    assert.equal((await pay(P(1500))).status, 200);
+    v = await view();
+    assert.deepEqual([v.cash, v.owed, v.safe, v.net, v.spent], [P(8500), 0, P(8500), P(8500), P(500)]);
+
+    // Deleting the card leaves every total where it was.
+    await api('DELETE', `/api/accounts/${card.id}`);
+    v = await view();
+    assert.deepEqual([v.cash, v.safe, v.net, v.loose], [P(8500), P(8500), P(8500), 0]);
+  });
+  it('checks a credit card against what the bank says is owed', async () => {
+    await earn(P(5000));
+    await api('POST', '/api/accounts', { name: 'Visa', type: 'credit', balance: P(1000) });
+    const card = await id('Visa');
+    await api('POST', `/api/accounts/${card}/check`, { balance: P(1300), how: 'record' });
+    let v = await view();
+    assert.deepEqual([v.owed, v.spent, v.cash], [P(1300), P(300), P(5000)]);
+    await api('POST', `/api/accounts/${card}/check`, { balance: P(900), how: 'record' });
+    v = await view();
+    assert.deepEqual([v.owed, v.spent, v.cash], [P(900), P(300), P(5000)]);
+  });
+  it('only lets a credit card pay for things', async () => {
+    await earn(P(5000));
+    await add('BPI', P(5000));
+    await api('POST', '/api/accounts', { name: 'Visa', type: 'credit', balance: 0 });
+    const [bpi, card] = [await id('BPI'), await id('Visa')];
+    assert.ok((await spend(P(10), { type: 'income', account_id: card })).data.fields.account_id);
+    assert.ok((await api('POST', '/api/transfers', { from_id: card, to_id: bpi, amount: P(10), date: today })).data.fields.from_id);
+    assert.ok((await api('PUT', `/api/accounts/${card}`, { type: 'bank' })).data.fields.type);
+    assert.ok((await api('PUT', `/api/accounts/${card}`, { due_day: 32 })).data.fields.due_day);
+    assert.ok((await api('PUT', `/api/accounts/${card}`, { color: 'red' })).data.fields.color);
+    // An entry on the card can't quietly become income.
+    await spend(P(10), { account_id: card });
+    const [entry] = (await state()).transactions;
+    assert.ok((await api('PUT', `/api/transactions/${entry.id}`, { type: 'income', amount: P(10), date: today })).data.fields.account_id);
+  });
+  it('upgrades a version 6 file and keeps every account, entry and total', async () => {
+    const file = join(folder, 'v6.db');
+    const old = openVersion6(file, today);
+    old.exec("INSERT INTO accounts (name, type, use, opening, checked) VALUES ('GCash', 'ewallet', 'everyday', 1000, '2026-01-02'), ('BDO', 'bank', 'savings', 70000, '2026-01-02')");
+    old.exec("INSERT INTO transactions (type, amount, date, account_id) VALUES ('income', 90000, '2026-01-02', 1); INSERT INTO transfers (from_id, to_id, amount, cash_change, date) VALUES (1, 2, 5000, -5000, '2026-01-03'); UPDATE settings SET opening_cash = 1000");
+    old.close();
+    const { createBudget } = await import('../src/budget.js');
+    const db = openDatabase(file, today);
+    const { state: s } = createBudget(db, () => today).getState();
+    const v = overview(s);
+    assert.deepEqual([v.cash, v.net, v.loose, s.transactions[0].account_id, s.transfers[0].to_id], [86000, 161000, 0, 1, 2]);
+    assert.deepEqual(v.accounts.map((a) => [a.name, a.balance]), [['GCash', 86000], ['BDO', 75000]]);
+    db.exec('DELETE FROM accounts WHERE id = 1'); // links still work after the table was replaced
+    assert.equal(db.prepare('SELECT account_id FROM transactions').get().account_id, null);
+    db.close();
+    assert.ok(existsSync(`${file}.before-cards`));
+  });
+  it('fills a savings jar one drop at a time', async () => {
+    await earn(P(1000));
+    assert.equal((await api('POST', '/api/jar/drop', { date: today })).status, 404);
+    assert.ok((await api('PUT', '/api/jar', { amount: P(30), every: 'day' })).data.fields.amount);
+    await api('PUT', '/api/jar', { amount: P(50), every: 'day' });
+    let v = await view(); // 14 January: 18 days to go in the month, today included
+    assert.deepEqual([v.jar.saved, v.jar.done, jarBy(await state(), v.jar, '2026-01-31').total, jarBy(await state(), v.jar, '2027-01-13').total], [0, false, P(900), P(18250)]);
+    assert.equal(v.goals.length, 0);
+
+    const drop = (date) => api('POST', '/api/jar/drop', { date });
+    await drop('2026-01-13');
+    await drop(today);
+    v = await view();
+    assert.deepEqual([v.jar.saved, v.jar.done, v.jar.streak, v.jar.drops.get(today)], [P(100), true, 2, P(50)]);
+    assert.equal(jarBy(await state(), v.jar, '2026-01-31').total, P(950)); // the 13th was extra, today is already in
+    assert.deepEqual([v.cash, v.safe, v.net, v.spent], [P(900), P(900), P(1000), 0]); // saved, not spent
+    assert.equal((await drop('2026-01-15')).status, 400);
+
+    await api('POST', '/api/jar/take-back', { date: '2026-01-13' });
+    assert.deepEqual([(await view()).jar.saved, (await view()).cash], [P(50), P(950)]);
+    await api('POST', `/api/goals/${v.jar.id}/moves`, { direction: 'out', amount: P(20) });
+    assert.equal((await api('POST', '/api/jar/take-back', { date: today })).status, 409);
+  });
+  it('counts a weekly jar by the week', async () => {
+    await earn(P(1000));
+    await api('PUT', '/api/jar', { amount: P(100), every: 'week' });
+    let v = await view(); // weeks start on Monday: the 12th, 19th and 26th are left
+    assert.equal(jarBy(await state(), v.jar, '2026-01-31').total, P(300));
+    await api('POST', '/api/jar/drop', { date: '2026-01-12' });
+    v = await view();
+    assert.deepEqual([v.jar.done, jarBy(await state(), v.jar, '2026-01-31').total], [true, P(300)]);
   });
   it('stays signed in with a cookie from before the rename', async () => {
     const token = cookie.split('=')[1];

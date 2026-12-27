@@ -3,10 +3,11 @@ import { html, useState } from './react.js';
 import { Badge, Facts, Form, Icon, Sheet, Statement } from './ui.js';
 import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween } from './dates.js';
+import { JarDay, JarForm } from './jar.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
-import { AccountForm, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
+import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
 import { balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, savingProblem, savingWarning, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
@@ -20,17 +21,19 @@ function Transaction({ app, draft = {} }) {
   const categories = [...state.categories].sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
   const before = editing ? state.transactions.find((t) => t.id === draft.id) : undefined;
   return html`<${Form}
-    initial=${{ type: 'expense', date: state.today, account_id: usualAccount(state, draft.type), ...draft }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
+    initial=${{ type: 'expense', date: state.today, account_id: usualAccount(state, 'expense'), ...draft, into_id: draft.type === 'income' && editing ? draft.account_id : usualAccount(state, 'income'), ...(draft.type === 'income' ? { account_id: usualAccount(state, 'expense') } : {}) }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
     fields=${[
       ...(draft.bill_due ? [] : [{ name: 'type', label: 'Type', kind: 'choice', options: [['expense', 'Expense'], ['income', 'Income']] }]),
       { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: !editing, warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
       { name: 'category_id', label: 'Category', kind: 'chips', numeric: true, options: [...categories.map((c) => [c.id, c.name]), ['', 'Uncategorized']], show: (v) => v.type !== 'income' && !draft.bill_due },
       { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)),
         quick: [[state.today, 'Today'], [addDays(state.today, -1), 'Yesterday']] },
-      ...accountField(app.view, 'everyday', 'Account'),
+      // Income can't arrive on a credit card, so each type has its own list.
+      ...accountField(app.view, 'spending', 'Paid With', { show: (v) => (v.type ?? draft.type) !== 'income' }),
+      ...accountField(app.view, 'everyday', 'Received In', { name: 'into_id', show: (v) => (v.type ?? draft.type) === 'income' }),
       { name: 'note', label: 'Description', max: 120 },
     ]}
-    onSubmit=${(v) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v })}
+    onSubmit=${({ into_id: into, ...v }) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v, ...(into === undefined ? {} : { account_id: into }) })}
     remove=${editing && {
       what: draft.bill_due ? 'Payment' : 'Transaction', question: draft.bill_due ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?',
       run: () => app.act('Transaction deleted', 'DELETE', `transactions/${draft.id}`),
@@ -77,7 +80,7 @@ function Pay({ app, bill }) {
       fields=${[
         ...(part ? [{ name: 'amount', label: 'Amount Paid', kind: 'money', required: true, check: (v) => (parseMoney(v) > left ? `Amount must not exceed ${money(left)}.` : '') }] : []),
         { name: 'date', label: 'Payment Date', kind: 'date', required: true, latest: state.today, check: notFuture(state.today) },
-        ...accountField(app.view, 'everyday', 'Paid From'),
+        ...accountField(app.view, 'spending', 'Paid With'),
       ]}
       secondary=${html`<button type="button" class="link" onClick=${() => setPart(!part)}>${part ? 'Pay in full' : 'Make a partial payment'}</button>`}
       onSubmit=${(v) => app.act(v.amount && v.amount < left ? 'Partial payment recorded' : `${bill.name} paid`, 'POST', `bills/${bill.id}/pay`, { amount: left, ...v })} />
@@ -232,7 +235,7 @@ const Working = ({ app }) => {
   const { view } = app;
   const short = view.safe < 0;
   return html`<p class="lead">Money for your bills and savings until ${shortDate(view.until)} is set aside first. What is left is yours to use.</p>
-    <${Statement} rows=${[['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ['safe', short ? 'Short by' : 'You can spend', Math.abs(view.safe)]]} />
+    <${Statement} rows=${[['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ...(view.owed > 0 ? [['cash', 'Owed on credit cards', -view.owed]] : []), ['safe', short ? 'Short by' : 'You can spend', Math.abs(view.safe)]]} />
     ${!short && html`<p class="hint">Spread over ${view.days} ${view.days === 1 ? 'day' : 'days'}, that is ${money(Math.floor(view.per_day / 100) * 100)} a day.</p>`}
     ${view.accounts.some((a) => a.use === 'everyday') && html`<h2>What is in your balance</h2>
       <${Facts} facts=${[...view.accounts.filter((a) => a.use === 'everyday').map((a) => [a.name, money(a.balance)]), ...(view.loose ? [['Not in an account', money(view.loose)]] : [])]} />
@@ -258,9 +261,11 @@ function Afford({ app }) {
 
 const SHEETS = {
   account: [(p) => (p.account?.id ? `Edit ${p.account.name}` : 'Add Account'), AccountForm], 'check-balance': [() => 'Update Balance', CheckBalance],
-  transfer: [() => 'Transfer Between Accounts', Transfer], 'transfer-done': [() => 'Transfer', TransferDone],
+  card: [(p, app) => app.view.accounts.find((a) => a.id === p.id)?.name ?? 'Account', CardDetails],
+  transfer: [(p, app) => (p.to ? `Pay ${app.view.accounts.find((a) => a.id === p.to)?.name}` : 'Transfer Between Accounts'), Transfer], 'transfer-done': [() => 'Transfer', TransferDone],
   'choose-bill': [() => 'Pay a Bill', ChooseBill], 'choose-goal': [() => 'Save Money', ChooseGoal],
   working: [() => 'How This Is Calculated', Working], afford: [() => 'Can I Buy It?', Afford],
+  jar: [() => 'Change Plan', ({ app }) => html`<${JarForm} app=${app} jar=${app.view.jar} />`], 'jar-day': [(p) => fullDate(p.date), JarDay],
   note: [(p) => (p.note?.id ? 'Edit Note' : 'New Note'), Note],
   transaction: [(p) => (p.draft?.id ? 'Edit Transaction' : 'Add Transaction'), Transaction],
   bill: [(p) => (p.bill?.id ? `Edit ${p.bill.name}` : p.bill?.kind === 'installment' ? 'Add Installment' : 'Add Bill'), Bill],

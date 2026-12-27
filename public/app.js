@@ -1,19 +1,26 @@
 // The app frame: loads the records, moves between pages, saves changes and offers undo.
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
 import { Icon, api, openSheet } from './ui.js';
-import { Wordmark } from './brand.js';
+import { Mark, Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Accounts } from './accounts-page.js';
 import { Calendar } from './calendar.js';
+import { JarPage } from './jar.js';
 import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
 import { lookAhead } from './calendar-data.js';
-import { longDate, shortDate, useCurrency } from './format.js';
+import { hideMoney, longDate, shortDate, useCurrency } from './format.js';
 
-const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['assistant', 'Assistant']];
-const PAGES = { home: Home, budget: Budget, accounts: Accounts, calendar: Calendar, goals: Goals, assistant: Assistant, profile: Profile };
+const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['jar', 'Savings Jar'], ['assistant', 'Assistant']];
+const PAGES = { home: Home, budget: Budget, accounts: Accounts, calendar: Calendar, goals: Goals, jar: JarPage, assistant: Assistant, profile: Profile };
 const pageFromAddress = () => (window.location.hash.slice(1) in PAGES ? window.location.hash.slice(1) : 'home');
+// Whether the menu shows icons only. Each browser keeps its own choice.
+const MENU = 'montra-menu';
+const HIDE = 'montra-hide';
+const saved = (key, value) => { try { return localStorage.getItem(key) === value; } catch { return false; } };
+const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage is off: it starts fresh next time */ } };
+const menuIsSlim = () => saved(MENU, 'slim');
 
 const Loading = () => html`<p role="status">Loading your records</p>`;
 
@@ -29,6 +36,10 @@ function App() {
   const [accountSheet, setAccountSheet] = useState(null);
   const [toast, setToast] = useState(null);
   const [chat, setChat] = useState([]);
+  const [slim, setSlim] = useState(menuIsSlim);
+  const [covered, setCovered] = useState(() => saved(HIDE, 'yes'));
+  const [shown, setShown] = useState('cycle'); // which transactions the Budget page lists
+  hideMoney(covered);
   const heading = useRef();
   const moved = useRef(false);
   const current = useRef(page);
@@ -89,7 +100,7 @@ function App() {
   function leave(ended) {
     setNotice(ended ? 'Your session has expired. Please sign in again.' : '');
     setSession((old) => ({ ...old, username: null }));
-    setState(null); setSheet(null); setAccountSheet(null); setToast(null); setChat([]);
+    setState(null); setSheet(null); setAccountSheet(null); setToast(null); setChat([]); setShown('cycle');
   }
   const say = (text, undo) => setToast({ text, undo, id: Date.now() });
   const act = async (message, method, path, body) => {
@@ -130,7 +141,7 @@ function App() {
   if (!state) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
 
   const app = {
-    state, view, session, page, tab, day, setDay, sheet, chat, setChat,
+    state, view, session, page, tab, day, setDay, sheet, chat, setChat, shown, setShown,
     act, say, go, signOut, reload: load, refreshSession: load,
     guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
     open: (name, props) => setSheet([name, props]), close: () => setSheet(null), account: setAccountSheet,
@@ -151,6 +162,7 @@ function App() {
     accounts: { title: 'Accounts' },
     calendar: { title: 'Calendar', text: soon ? `Next: ${soon}` : 'Bills, paydays, goals and notes in one place' },
     goals: { title: 'Goals', text: openGoals ? count(openGoals, 'active goal') : 'Save for what matters to you' },
+    jar: { title: 'Savings Jar', text: 'Small amounts, one day at a time' },
     assistant: { title: 'Assistant' },
     profile: { title: 'Profile', text: session.email || session.username },
   };
@@ -167,12 +179,16 @@ function App() {
     assistant: chat.length > 0 && html`<button type="button" onClick=${() => setChat([])}>New Chat</button>`,
   }[page];
 
-  return html`<div class="frame">
+  const collapse = () => { setSlim(!slim); remember(MENU, slim ? 'open' : 'slim'); };
+  const toggleAmounts = () => { setCovered(!covered); remember(HIDE, covered ? 'no' : 'yes'); };
+
+  return html`<div class=${slim ? 'frame slim' : 'frame'}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
     <header class="side">
-      <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" /></a>
+      <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" /><${Mark} size="34" /></a>
       <nav aria-label="Main">${links}</nav>
       <a class="talk-link" href="#assistant" aria-label="Assistant" aria-current=${page === 'assistant' ? 'page' : undefined}><${Icon} name="assistant" /></a>
+      <button type="button" class="collapse" aria-expanded=${!slim} onClick=${collapse}><${Icon} name="menu" /><span>${slim ? 'Expand menu' : 'Collapse menu'}</span></button>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
     </header>
     <main id="main">
@@ -180,6 +196,7 @@ function App() {
         <div class="head-inner">
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>
           ${state.settings.sample === 1 && page === 'home' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
+          ${['home', 'budget', 'accounts', 'goals', 'jar'].includes(page) && html`<button type="button" class="icon-button cover" aria-label=${covered ? 'Show amounts' : 'Hide amounts'} title=${covered ? 'Show amounts' : 'Hide amounts'} onClick=${toggleAmounts}><${Icon} name=${covered ? 'eye-off' : 'eye'} size="20" /></button>`}
           ${actions && html`<div class="buttons">${actions}</div>`}
         </div>
       </div>

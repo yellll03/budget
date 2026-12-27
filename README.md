@@ -18,13 +18,15 @@ There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
 ## How the numbers work
 
     cash now      = opening balance + income received - expenses - money moved to savings
-    safe to spend = cash now - unpaid bills due before your next income - savings still planned
+    safe to spend = cash now - unpaid bills due before your next income - savings still planned - credit card debt
 
 - **Bills** are set aside while unpaid. Paying one lowers cash and the amount set aside together, so safe-to-spend doesn't move.
 - **Savings** leave cash when you move them to a goal. They are protected, and are never counted as an expense.
 - **Installments** split a total exactly. Fees are only what you type in.
 - **Accounts** say where the money is: e-wallets, banks and cash. Everyday accounts add up to cash; savings accounts hold goal money and other savings.
-- **Net savings** = every counted account - unpaid bills due before your next income. Turning an account off leaves it out of net savings only.
+- **Credit cards** are money you owe. A purchase counts as spending right away and adds to what you owe, but cash only drops when you pay the card. Paying the card is a transfer, never a second expense.
+- **Savings jar**: a fixed amount to drop in every day or week. It is protected like any goal, and the calendar shows what it could reach.
+- **Net savings** = every counted account - unpaid bills due before your next income - what counted credit cards are owed. Turning an account off leaves it out of net savings only. Turning a credit card off means someone else pays it, so it is left out of safe-to-spend too.
 - **Transfers** between your own accounts are not income or an expense. Only a fee is.
 - **Money cycle**: weekly, twice monthly, monthly, irregular or custom dates. Plans adjust to fit.
 
@@ -47,7 +49,8 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `public/style.css` | Colors, type, layout and forms |
 | `public/checks.js` | Checks and warnings that depend on your own records |
 | `public/calendar.js`, `calendar-data.js` | The calendar and pinned notes, and what goes on each day |
-| `public/accounts-page.js` | The Accounts page and its forms |
+| `public/accounts-page.js` | The Accounts page, its cards and its forms |
+| `public/jar.js` | The Savings Jar and its calendar |
 | `public/choices.js` | The income, bill and goal options in the dropdowns |
 | `public/billpicker.js` | Choosing several bills at once |
 | `public/rules.js`, `dates.js`, `format.js` | Account rules, dates, and how money is written |
@@ -76,7 +79,7 @@ Run only one copy (replica) of the service, because SQLite files belong to one s
 
 Accounts (username, email and scrambled password) are in `data/accounts.db`, and each person's budget is a separate file in `data/users/`. To back up, stop the app and copy the `data` folder.
 
-The first time Montra opens a file from version 3 or older, it saves an untouched copy beside it ending in `.before-montra`. Files from before accounts get one ending in `.before-accounts`.
+The first time Montra opens a file from version 3 or older, it saves an untouched copy beside it ending in `.before-montra`. Files from before accounts get one ending in `.before-accounts`, and files from before credit cards get `.before-cards`.
 
 Passwords are stored as salted scrypt hashes, never as text. The app does not send email yet, so it cannot confirm an address or reset a forgotten password. Whoever runs the server can open the budget files, so tell the people you invite.
 

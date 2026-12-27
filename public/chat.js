@@ -3,7 +3,7 @@ import { html, useEffect, useRef, useState } from './react.js';
 import { Badge, Facts, Icon } from './ui.js';
 import { allowed, answer, fromSuggestion, suggestions } from './assistant.js';
 import { Mark } from './brand.js';
-import { money, moneyInput, parseMoney, shortDate, symbol } from './format.js';
+import { cover, money, moneyInput, parseMoney, shortDate, symbol } from './format.js';
 import { purchase } from './money.js';
 import { balanceUnknown, transactionWarning } from './checks.js';
 import { accountName, usualAccount } from './accounts-page.js';
@@ -56,10 +56,10 @@ function Reply({ app, message, update }) {
       update({ busy: false, done: 'Recorded' });
     } catch (error) { update({ busy: false, failure: error.message }); }
   };
-  const warning = !message.done && action?.type === 'transaction' && transactionWarning(app.state, app.view, { ...action.draft, amount: moneyInput(action.draft.amount) });
+  const warning = !message.done && action?.type === 'transaction' && transactionWarning(app.state, app.view, { ...action.draft, account_id: account, amount: moneyInput(action.draft.amount) });
   const saves = action && ['transaction', 'pay'].includes(action.type);
-  return html`<li class="reply"><i class="avatar" aria-hidden="true"><${Mark} size="22" /></i><span class="sr">Montra: </span><p>${message.text}</p>
-    <${Facts} facts=${[...(message.facts ?? []), ...(account && ['transaction', 'pay'].includes(action?.type) ? [[action.draft?.type === 'income' ? 'Received in' : 'Paid from', accountName(app.state, account)]] : [])]} />
+  return html`<li class="reply"><i class="avatar" aria-hidden="true"><${Mark} size="22" /></i><span class="sr">Montra: </span><p>${cover(message.text)}</p>
+    <${Facts} facts=${[...(message.facts ?? []).map(([label, value]) => [label, cover(value)]), ...(account && ['transaction', 'pay'].includes(action?.type) ? [[action.draft?.type === 'income' ? 'Received in' : 'Paid with', accountName(app.state, account)]] : [])]} />
     ${message.purchase && html`<${PurchaseCheck} app=${app} ...${message.purchase} />`}
     ${warning && html`<p class="warning"><${Icon} name="alert" size="16" /><span>${warning}</span></p>`}
     ${message.failure && html`<p class="error" role="alert">${message.failure}</p>`}
@@ -92,7 +92,7 @@ export function Chat({ app }) {
         ${view.safe >= 0 && !balanceUnknown(app.state) && html`<p>You can spend ${money(view.safe)} until ${shortDate(view.until)}.</p>`}
         <ul>${EXAMPLES.map((example) => html`<li key=${example}><button type="button" onClick=${() => send(example)}>${example}</button></li>`)}</ul></div>`}
       <ol class="messages" aria-live="polite">${chat.map((m, i) => (m.from === 'you'
-        ? html`<li class="you" key=${i}><span class="sr">You: </span>${m.text}</li>`
+        ? html`<li class="you" key=${i}><span class="sr">You: </span>${cover(m.text)}</li>`
         : html`<${Reply} key=${i} app=${app} message=${m} update=${(change) => setChat((old) => old.map((x, n) => (n === i ? { ...x, ...change } : x)))} />`))}</ol>
       <div ref=${end} />
     </div>
