@@ -5,8 +5,8 @@ const LETTERS = 'M11.4 0Q11.4 -9.7 11.4 -18.7Q11.4 -27.8 11.4 -38.9V-47.9Q11.4 -
 
 /** A solid coin with a peso sign, drawn around 0,0 with a radius of 56. Solid, so it stays readable at small sizes. */
 export const Coin = () => html`
-  <circle r="56" fill="#f5be2e" />
-  <path d="M-12 32V-29H5a17 17 0 0 1 0 34H-12M-28-18H31M-28-5H31" fill="none" stroke="#133c6b" stroke-width="10" stroke-linecap="square" />`;
+  <circle r="56" fill="#efb92f" />
+  <path d="M-12 32V-29H5a17 17 0 0 1 0 34H-12M-28-18H31M-28-5H31" fill="none" stroke="#0f424b" stroke-width="10" stroke-linecap="square" />`;
 
 /** Takes the text colour around it. */
 export const Wordmark = ({ height = 24 }) => html`
