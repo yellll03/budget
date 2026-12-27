@@ -17,7 +17,10 @@ export function BillPicker({ state, rows, setRows, submit, secondary, onSubmit }
   const [working, setWorking] = useState(false);
   const form = useRef();
   const add = (row) => setRows((old) => [...old, { key: `${Date.now()}-${old.length}`, amount: '', due_date: '', ...row }]);
-  const toggle = (name) => (rows.some((r) => !r.custom && r.name === name) ? setRows((old) => old.filter((r) => r.custom || r.name !== name)) : add({ name }));
+  const [removing, setRemoving] = useState(null); // the row being asked about
+  const drop = (row) => { setRows((old) => old.filter((r) => r.key !== row.key)); setRemoving(null); };
+  const remove = (row) => (row.amount || row.due_date ? setRemoving(row.key) : drop(row));
+  const toggle = (name) => (rows.some((r) => !r.custom && r.name === name) ? remove(rows.find((r) => !r.custom && r.name === name)) : add({ name }));
   const update = (key, name, value) => setRows((old) => old.map((r) => (r.key === key ? { ...r, [name]: value } : r)));
 
   const send = async (event) => {
@@ -42,7 +45,9 @@ export function BillPicker({ state, rows, setRows, submit, secondary, onSubmit }
       extra=${(close) => html`<button type="button" class="link" onClick=${() => { add({ name: '', custom: true }); close(); }}>Add another bill</button>`} />
     ${rows.length > 0 && html`<ul class="bill-rows">${rows.map((r) => html`<li key=${r.key}><div role="group" aria-label=${r.name || 'New bill'}>
       <div class="section-head"><strong>${r.custom ? r.name || 'Other Bill' : r.name}</strong>
-        <button type="button" class="icon-button quiet" aria-label=${`Remove ${r.name || 'this bill'}`} onClick=${() => setRows((old) => old.filter((x) => x.key !== r.key))}><${Icon} name="close" size="18" /></button></div>
+        <button type="button" class="icon-button quiet danger-text" aria-label=${`Remove ${r.name || 'this bill'}`} onClick=${() => remove(r)}><${Icon} name="trash" size="18" /></button></div>
+      ${removing === r.key && html`<div class="confirm" role="alert"><p>Remove ${r.name || 'this bill'}? The details you typed will be lost.</p><div class="buttons">
+        <button type="button" class="small danger" onClick=${() => drop(r)}>Remove Bill</button><button type="button" class="small" autoFocus data-keep onClick=${() => setRemoving(null)}>Keep Bill</button></div></div>`}
       <div class="pair">${fieldsFor(r, state).map((f) => html`<${Field} key=${f.name} field=${f} value=${r[f.name]} values=${r}
         error=${live.touched[`${r.key}.${f.name}`] ? problemWith(f, r) : ''} warning=${r[f.name] && live.touched[`${r.key}.${f.name}`] ? f.warn?.(r[f.name], r) : ''}
         onChange=${(value) => { update(r.key, f.name, value); live.typing(`${r.key}.${f.name}`); }}

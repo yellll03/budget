@@ -5,6 +5,7 @@ import { allowed, answer, fromSuggestion, suggestions } from './assistant.js';
 import { Mark } from './brand.js';
 import { money, moneyInput, parseMoney, symbol } from './format.js';
 import { purchase } from './money.js';
+import { transactionWarning } from './checks.js';
 
 /** Suggestions lead somewhere the person can review. Nothing here saves on its own. */
 export function doAction(app, action) {
@@ -12,6 +13,7 @@ export function doAction(app, action) {
   if (action.type === 'category') return app.open('category', { category: app.state.categories.find((c) => c.id === action.id) });
   if (action.type === 'goal') return app.open('goal', { goal: app.state.goals.find((g) => g.id === action.id) });
   if (action.type === 'new-goal') return app.open('goal');
+  if (action.type === 'bills') return app.open('bills');
   if (action.type === 'lifestyle') return app.open('lifestyle');
   return app.go(action.to, action.tab);
 }
@@ -52,10 +54,12 @@ function Reply({ app, message, update }) {
       update({ busy: false, done: 'Recorded' });
     } catch (error) { update({ busy: false, failure: error.message }); }
   };
+  const warning = !message.done && action?.type === 'transaction' && transactionWarning(app.state, app.view, { ...action.draft, amount: moneyInput(action.draft.amount) });
   const saves = action && ['transaction', 'pay'].includes(action.type);
   return html`<li class="reply"><i class="avatar" aria-hidden="true"><${Mark} size="22" /></i><span class="sr">Montra: </span><p>${message.text}</p>
     <${Facts} facts=${message.facts ?? []} />
     ${message.purchase && html`<${PurchaseCheck} app=${app} ...${message.purchase} />`}
+    ${warning && html`<p class="warning"><${Icon} name="alert" size="16" /><span>${warning}</span></p>`}
     ${message.failure && html`<p class="error" role="alert">${message.failure}</p>`}
     ${message.done ? html`<p class="done">${message.done}</p>` : action && html`<div class="buttons">
       ${saves ? html`

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
+import { answer } from '../public/assistant.js';
+import { amountProblem, parseMoney } from '../public/format.js';
 import { cycleEnded, savingWarning, transactionWarning } from '../public/checks.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -568,5 +570,24 @@ describe('checks against your own records', () => {
   it('notices a custom cycle that has ended', async () => {
     await api('PUT', '/api/settings', { cycle_type: 'custom', cycle_start: '2026-01-01', cycle_end: '2026-01-13' });
     assert.equal(cycleEnded(await state(), await view()), true);
+  });
+});
+
+describe('typed amounts and future spending', () => {
+  it('reads real amounts and refuses the rest with a reason', () => {
+    for (const [text, centavos] of [['1,250.50', 125050], ['.5', 50], ['5.', 500], ['1200', 120000], ['0', 0]]) assert.equal(parseMoney(text), centavos, text);
+    for (const text of ['-500', '1,50', '12.5.3', '1.234', '']) assert.ok(Number.isNaN(parseMoney(text)), text);
+    assert.match(amountProblem('-500'), /negative/);
+    assert.match(amountProblem('1.234'), /2 decimal/);
+    assert.match(amountProblem('1,50'), /valid amount/);
+    assert.match(amountProblem('0'), /greater than 0/);
+    for (const text of ['100000000.01', '999999999', '9999999999', '99999999999999']) assert.match(amountProblem(text), /not exceed/, text);
+    assert.equal(amountProblem('100,000,000'), '');
+  });
+
+  it('never offers to record spending that has not happened', async () => {
+    const reply = answer('I will spend ₱500 on food tomorrow', await state(), await view());
+    assert.equal(reply.action.type, 'bills');
+    assert.equal(answer('I spent ₱500 on food today', await state(), await view()).action.type, 'transaction');
   });
 });

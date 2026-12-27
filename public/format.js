@@ -19,10 +19,26 @@ export function money(centavos) {
 }
 export const symbol = () => formats.whole.formatToParts(0).find((part) => part.type === 'currency').value;
 
-/** "1,250.50" -> 125050. Works on the text itself, so there are no rounding errors. */
+const MOST = 100_000_000_00; // the server's limit, in centavos
+
+/** "1,250.50" -> 125050. Works on the text itself, so there are no rounding errors. NaN when it isn't an amount. */
 export function parseMoney(value) {
-  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(value).replace(/[^\d.]/g, ''));
-  return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : NaN;
+  const text = String(value).replace(/[^\d.,-]/g, '');
+  const match = /^(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(text);
+  if (!match || !/\d/.test(text)) return NaN;
+  const whole = match[1].replace(/,/g, '');
+  return whole.length > 9 ? NaN : Number(whole) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}
+/** What is wrong with a typed amount, in words that say how to fix it, or ''. */
+export function amountProblem(value, zero = false) {
+  const text = String(value).trim();
+  if (text.includes('-')) return 'Amount cannot be negative.';
+  if (/^[\d,]*\.\d{3,}$/.test(text)) return 'Use up to 2 decimal places, such as 1,250.50.';
+  if (text.replace(/\D/g, '').length > 11 && !/[.].*[.]/.test(text)) return `Amount must not exceed ${money(MOST)}.`;
+  const amount = parseMoney(text);
+  if (Number.isNaN(amount)) return /^\d{10,}$/.test(text) ? `Amount must not exceed ${money(MOST)}.` : 'Enter a valid amount, such as 1,250.50.';
+  if (amount > MOST) return `Amount must not exceed ${money(MOST)}.`;
+  return amount === 0 && !zero ? 'Amount must be greater than 0.' : '';
 }
 export const moneyInput = (centavos) => (centavos == null ? '' : (centavos / 100).toFixed(centavos % 100 ? 2 : 0));
 

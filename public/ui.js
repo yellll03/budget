@@ -1,7 +1,7 @@
 // Building blocks used on every page.
 import { html, useEffect, useId, useRef, useState } from './react.js';
 import { ICONS } from './icons.js';
-import { money, moneyInput, parseMoney, symbol } from './format.js';
+import { amountProblem, money, moneyInput, parseMoney, symbol } from './format.js';
 
 // ---------- Server ----------
 
@@ -81,12 +81,18 @@ export const Tabs = ({ label, tabs, value, onChange }) => html`
 
 // ---------- Sheets: a side drawer on wide screens, a bottom sheet on phones ----------
 
+/** The open sheet's close function. The Back button uses it, so Back never leaves a form over another page. */
+export const openSheet = { close: null };
+
 export function Sheet({ title, onClose, children }) {
   const ref = useRef();
   const heading = useId();
   const dirty = useRef(false);
   const [leaving, setLeaving] = useState(false);
-  const close = () => (dirty.current && !leaving ? setLeaving(true) : onClose());
+  const close = () => (dirty.current ? setLeaving(true) : onClose());
+  /** Escape answers an open question with the safe choice before it closes anything. */
+  const escape = () => { const keep = ref.current.querySelector('[data-keep]'); if (keep) keep.click(); else close(); };
+  useEffect(() => { openSheet.close = close; return () => { openSheet.close = null; }; });
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
@@ -95,14 +101,14 @@ export function Sheet({ title, onClose, children }) {
   }, []);
   return html`
     <dialog ref=${ref} class="sheet" aria-labelledby=${heading}
-      onCancel=${(event) => { if (event.target === ref.current) { event.preventDefault(); close(); } }}
+      onCancel=${(event) => { if (event.target === ref.current) { event.preventDefault(); escape(); } }}
       onMouseDown=${(event) => event.target === ref.current && close()}>
       <div class="sheet-body" onInput=${() => { dirty.current = true; }}>
         <div class="sheet-head"><h2 id=${heading}>${title}</h2>
           <button type="button" class="icon-button" aria-label="Close" onClick=${close}><${Icon} name="close" /></button></div>
         ${leaving && html`<div class="confirm" role="alert"><p>You have unsaved changes.</p><div class="buttons">
-          <button type="button" class="small primary" autoFocus onClick=${() => setLeaving(false)}>Keep Editing</button>
-          <button type="button" class="small" onClick=${onClose}>Discard Changes</button></div></div>`}
+          <button type="button" class="small primary" autoFocus data-keep onClick=${() => setLeaving(false)}>Keep Editing</button>
+          <button type="button" class="small danger-text" onClick=${onClose}>Discard Changes</button></div></div>`}
         ${children}
       </div>
     </dialog>`;
@@ -119,12 +125,13 @@ export function problemWith(field, values) {
   const value = values[field.name];
   const text = String(value ?? '').trim();
   if (field.required && !text) return field.missing ?? `${field.label[0]}${field.label.slice(1).toLowerCase()} is required.`;
-  if (field.kind === 'money' && text && !(parseMoney(text) >= (field.zero ? 0 : 1))) return field.zero ? 'Enter a valid amount.' : 'Amount must be greater than 0.';
+  const amount = field.kind === 'money' && text ? amountProblem(text, field.zero) : '';
+  if (amount) return amount;
   return (text && field.check?.(value, values)) || '';
 }
 
 const clean = (field, value) => {
-  if (field.kind === 'money') return value.replace(/[^\d.,]/g, '');
+  if (field.kind === 'money') return value.replace(/[^\d.,-]/g, '');
   if (field.kind === 'number') return value.replace(/\D/g, '');
   return field.noSpaces ? value.replace(/\s/g, '') : value;
 };
@@ -207,6 +214,8 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
   const [working, setWorking] = useState(false);
   const [asking, setAsking] = useState(false);
   const form = useRef();
+  const removing = useRef();
+  const keep = () => { setAsking(false); requestAnimationFrame(() => removing.current?.focus()); };
   const shown = fields.filter((field) => !field.show || field.show(values));
   const errorFor = (field) => refused[field.name] || (live.touched[field.name] ? problemWith(field, values) : '');
 
@@ -252,9 +261,9 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
     ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}
     ${asking ? html`<div class="confirm" role="alert"><p>${remove.question}</p>
         <div class="buttons"><button type="button" class="danger" disabled=${working} onClick=${() => attempt(remove.run)}>Delete ${remove.what}</button>
-        <button type="button" onClick=${() => setAsking(false)}>Keep ${remove.what}</button></div></div>`
+        <button type="button" autoFocus data-keep onClick=${keep}>Keep ${remove.what}</button></div></div>`
       : html`<div class="buttons"><button class=${danger ? 'danger' : 'primary'} disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${secondary}
-        ${remove && html`<button type="button" class="link end" onClick=${() => setAsking(true)}>Delete</button>`}</div>`}
+        ${remove && html`<button type="button" ref=${removing} class="link end danger-text with-icon" onClick=${() => setAsking(true)}><${Icon} name="trash" size="18" />Delete</button>`}</div>`}
   </form>`;
 }
 

@@ -58,6 +58,11 @@ button.primary { background: var(--teal); border-color: var(--teal); color: var(
 button.primary:hover { background: var(--teal-deep); }
 button.danger { background: var(--red); border-color: var(--red); color: var(--white); }
 button.danger:hover { background: #7c1933; }
+button.danger-text, button.link.danger-text, button.quiet.danger-text { color: var(--error); }
+button.danger-text:hover { background: var(--red-soft); }
+button.link.danger-text { padding-inline: 8px; margin-right: -8px; }
+.page-width > button { margin-top: 20px; }
+.section-head + .confirm { margin-bottom: 12px; }
 button.gold { background: var(--gold); border-color: var(--gold); color: var(--ink); }
 button.gold:hover { background: #f8ca55; }
 button.gold, .with-icon, .panel-toggle { display: inline-flex; align-items: center; gap: 8px; }

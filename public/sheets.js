@@ -1,7 +1,7 @@
 // Every form that opens over a page: adding, editing and paying.
 import { html, useState } from './react.js';
 import { Badge, Facts, Form, Icon, Sheet, Statement } from './ui.js';
-import { dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
+import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween } from './dates.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
@@ -29,7 +29,7 @@ function Transaction({ app, draft = {} }) {
     ]}
     onSubmit=${(v) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v })}
     remove=${editing && {
-      what: 'Transaction', question: draft.bill_due ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?',
+      what: draft.bill_due ? 'Payment' : 'Transaction', question: draft.bill_due ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?',
       run: () => app.act('Transaction deleted', 'DELETE', `transactions/${draft.id}`),
     }} />`;
 }
@@ -116,6 +116,7 @@ const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initia
 
 function Goal({ app, goal = {} }) {
   const { state, view } = app;
+  const progress = view.goals.find((g) => g.id === goal.id);
   /** What the numbers typed so far add up to. */
   const forecast = (v) => {
     const target = parseMoney(v.target);
@@ -131,7 +132,8 @@ function Goal({ app, goal = {} }) {
   return html`<${Form} initial=${goal} submit=${goal.id ? 'Save Changes' : 'Add Goal'}
     fields=${[
       ...(goal.id ? [named('Goal Name')] : goalFields),
-      { name: 'target', label: 'Target Amount', kind: 'money', required: true },
+      { name: 'target', label: 'Target Amount', kind: 'money', required: true,
+        warn: (value) => (goal.id && parseMoney(value) <= progress.saved ? `You already saved ${money(progress.saved)}, so this goal will show as reached.` : '') },
       ...(goal.id ? [] : [{ name: 'saved', label: 'Amount Already Saved', kind: 'money', check: (value, v) => (parseMoney(value) > parseMoney(v.target) ? 'Amount already saved cannot exceed the target.' : '') }]),
       { name: 'plan', label: 'Monthly Contribution', kind: 'money' },
       { name: 'deadline', label: 'Target Date', kind: 'date', check: mustBeFuture(state.today, goal.deadline) },
@@ -192,8 +194,9 @@ const Plans = ({ app, action }) => html`
   <${Form} fields=${[]} submit="Apply Changes" secondary=${html`<button type="button" class="link" onClick=${app.close}>Keep Current Plans</button>`}
     onSubmit=${() => app.act('Plans updated', 'PUT', 'plans', { categories: action.categories.map(({ id, plan }) => ({ id, plan })), goals: action.goals.map(({ id, plan }) => ({ id, plan })) })} />`;
 
+const count = (list, word) => `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
 const Erase = ({ app }) => html`
-  <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : 'This removes every transaction, bill, goal, income source and plan. Your account stays. You can undo this right after.'}</p>
+  <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : `This removes ${[count(app.state.transactions, 'transaction'), count(app.state.bills, 'bill'), count(app.state.goals, 'goal'), count(app.state.notes, 'note')].filter((x) => !x.startsWith('0 ')).map((x) => `${x}, `).join('')}your income sources and your budgets. Your account stays. You can undo this right after.`}</p>
   <${Form} danger fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>${app.state.settings.sample ? 'Keep Sample Data' : 'Keep My Records'}</button>`}
     onSubmit=${() => app.act('Records cleared', 'POST', 'erase')} />`;
 
@@ -231,14 +234,15 @@ function Afford({ app }) {
   const { view } = app;
   const [price, setPrice] = useState('');
   const amount = parseMoney(price) || 0;
+  const problem = price.trim() ? amountProblem(price, true) : '';
   const left = view.safe - amount;
   const verdict = !amount ? null : left >= 0 ? ['yes', 'Yes, you can buy it', html`You would have <strong class="num">${money(left)}</strong> left, or <strong class="num">${money(Math.floor(left / view.days / 100) * 100)}</strong> a day until ${shortDate(view.until)}.`]
     : amount <= view.cash ? ['wait', 'Better to wait', html`You have the cash, but <strong class="num">${money(Math.min(amount, -left))}</strong> of it is for your bills and savings.`]
       : ['no', 'Not right now', html`It costs <strong class="num">${money(amount - Math.max(0, view.cash))}</strong> more than your balance.`];
   return html`<form onSubmit=${(e) => { e.preventDefault(); if (amount) app.open('transaction', { draft: { type: 'expense', amount } }); }}>
     <div class="field"><label for="price">How much is it?</label><span class="with-symbol big"><span aria-hidden="true">${symbol()}</span>
-      <input id="price" inputMode="decimal" autoComplete="off" placeholder="0" value=${price} onChange=${(e) => setPrice(e.target.value.replace(/[^\d.,]/g, ''))} /></span></div>
-    <div aria-live="polite">${verdict ? html`<div class=${`verdict ${verdict[0]}`}><strong><${Icon} name=${verdict[0] === 'yes' ? 'check' : 'alert'} size="20" />${verdict[1]}</strong><p>${verdict[2]}</p></div>` : html`<p class="hint">You can spend ${money(Math.max(0, view.safe))} until ${shortDate(view.until)}.</p>`}</div>
+      <input id="price" inputMode="decimal" autoComplete="off" placeholder="0" value=${price} aria-describedby="price-note" aria-invalid=${problem ? 'true' : undefined} onChange=${(e) => setPrice(e.target.value.replace(/[^\d.,-]/g, ''))} /></span></div>
+    <div aria-live="polite" id="price-note">${problem ? html`<p class="error"><${Icon} name="alert" size="16" />${problem}</p>` : verdict ? html`<div class=${`verdict ${verdict[0]}`}><strong><${Icon} name=${verdict[0] === 'yes' ? 'check' : 'alert'} size="20" />${verdict[1]}</strong><p>${verdict[2]}</p></div>` : html`<p class="hint">You can spend ${money(Math.max(0, view.safe))} until ${shortDate(view.until)}.</p>`}</div>
     ${amount > 0 && html`<div class="buttons"><button class="primary">Add as Expense</button></div>`}</form>`;
 }
 

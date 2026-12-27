@@ -1,6 +1,6 @@
 // The app frame: loads the records, moves between pages, saves changes and offers undo.
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
-import { Badge, Icon, api } from './ui.js';
+import { Badge, Icon, api, openSheet } from './ui.js';
 import { Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
@@ -32,6 +32,7 @@ function App() {
   const [panel, setPanel] = useState(false);
   const heading = useRef();
   const moved = useRef(false);
+  const current = useRef(page);
 
   const load = useCallback(async () => {
     setFailure('');
@@ -59,7 +60,14 @@ function App() {
   }, [session, sheet, accountSheet]);
 
   useEffect(() => {
-    const change = () => { setPage(pageFromAddress()); moved.current = true; };
+    const change = () => {
+      const next = pageFromAddress();
+      if (next === current.current) return;
+      if (openSheet.close) { window.history.pushState(null, '', `#${current.current}`); openSheet.close(); return; }
+      current.current = next;
+      setPage(next);
+      moved.current = true;
+    };
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
   }, []);
@@ -74,6 +82,8 @@ function App() {
     const timer = setTimeout(() => setToast(null), toast.undo ? 8000 : 4000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => { document.title = session?.username ? `${page === 'profile' ? 'Profile' : NAV.find(([id]) => id === page)[1]} | Montra` : 'Montra'; }, [page, session]);
 
   const view = useMemo(() => state && overview(state), [state]);
 
@@ -93,16 +103,19 @@ function App() {
       say(message, result.undo);
     } catch (error) {
       if (error.status === 401) leave(true);
+      if (error.status === 404) api('GET', 'state').then((fresh) => setState(fresh.state)).catch(() => {}); // it was deleted on another device
       throw error;
     }
   };
   const undo = async () => {
+    const token = toast.undo;
+    setToast(null); // gone at once, so a double click can't ask twice
     try {
-      const result = await api('POST', 'undo', { token: toast.undo });
+      const result = await api('POST', 'undo', { token });
       useCurrency(result.state.settings.currency);
       setState(result.state);
       say('Undone');
-    } catch (error) { say(error.message); }
+    } catch (error) { say(error.message, error.status ? undefined : token); } // no answer: offer it again
   };
   const go = (to, nextTab) => {
     if (nextTab) setTab(nextTab);
@@ -152,7 +165,7 @@ function App() {
       <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" /></a>
       <nav aria-label="Main">${links}</nav>
       <a class="talk-link" href="#assistant" aria-label="Assistant" aria-current=${page === 'assistant' ? 'page' : undefined}><${Icon} name="assistant" /></a>
-      <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${name[0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
+      <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
     </header>
     <main id="main">
       <div class=${`page-head ${page}`}>

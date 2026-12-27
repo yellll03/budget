@@ -188,7 +188,7 @@ export function AccountSheet({ app, name, close }) {
         confirm('new_password')],
       onSubmit: async ({ confirm: again, ...v }) => { await api('PUT', 'account/password', v); await done('Password changed. Other devices were signed out.'); },
     }],
-    delete: ['Delete Account', { submit: 'Delete Account', danger: true, busy: 'Deleting…', fields: [current('Password')], children: html`<p>This permanently removes your account and all your records. It can’t be undone.</p>`, onSubmit: async (v) => { await api('DELETE', 'account', v); close(); await app.refreshSession(); } }],
+    delete: ['Delete Account', { submit: 'Delete Account', danger: true, busy: 'Deleting…', secondary: html`<button type="button" class="link" onClick=${close}>Keep My Account</button>`, fields: [current('Password')], children: html`<p>This permanently removes your account and all your records. It can’t be undone.</p>`, onSubmit: async (v) => { await api('DELETE', 'account', v); close(); await app.refreshSession(); } }],
   };
   const [title, props] = forms[name];
   return html`<${Sheet} title=${title} onClose=${close}><${Form} ...${props} /><//>`;

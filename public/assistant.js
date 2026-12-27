@@ -222,6 +222,8 @@ function guessCategory(text, categories, date) {
   return named ?? null;
 }
 
+const UPCOMING = /\b(tomorrow|tonight|next (?:week|month|payday|year)|later|bukas|mamaya|sa susunod)\b/i;
+
 const say = (text, extra = {}) => ({ text, facts: [], action: null, ...extra });
 
 /** Turns one message into a reply. Nothing is saved here. */
@@ -258,6 +260,9 @@ export function answer(message, state, view) {
       });
     }
     if (!amount) return say('I couldn’t match that to one of your bills. Which bill was it, or how much did you pay?');
+  }
+  if (amount && UPCOMING.test(text) && /\b(spen[dt]|buy|pay|paid|bought|cost|gastos|for|on|received?|salary|sahod|sweldo|income)\b/i.test(text)) {
+    return say('That hasn’t happened yet, so I won’t record it as spent or received. If it’s a payment you expect, add it as a bill and I’ll set the money aside.', { action: { type: 'bills', label: 'Add Bill' } });
   }
   if (amount && /\b(received|earned|got paid|salary|sahod|sweldo|allowance|income)\b/i.test(text)) {
     const date = readDate(text, state.today);

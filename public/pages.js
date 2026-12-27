@@ -267,7 +267,7 @@ export function Profile({ app }) {
   const { state, session } = app;
   const { settings } = state;
   const cycles = { monthly: `Monthly, from day ${settings.cycle_day}`, semimonthly: 'Twice a month', weekly: 'Weekly', irregular: 'Irregular income', custom: 'Custom dates' };
-  const setting = (label, value, action, onClick) => html`<li class="row"><span class="grow"><strong>${label}</strong><small>${value}</small></span><button type="button" class="link" aria-label=${`${action} ${label.toLowerCase()}`} onClick=${onClick}>${action}</button></li>`;
+  const setting = (label, value, action, onClick) => html`<li class="row"><span class="grow"><strong>${label}</strong><small>${value}</small></span><button type="button" class=${`link ${['Delete', 'Clear'].includes(action) ? 'danger-text' : ''}`} aria-label=${`${action} ${label.toLowerCase()}`} onClick=${onClick}>${action}</button></li>`;
   return html`<div class="page-width">
     <${Section} title="Account"><ul class="rows">
       ${setting('Display name', settings.display_name || session.username, 'Change', () => app.account('name'))}
