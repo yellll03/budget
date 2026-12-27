@@ -17,3 +17,10 @@ export const Wordmark = ({ height = 24 }) => html`
 
 export const Mark = ({ size = 28 }) => html`
   <svg viewBox="-60 -60 120 120" width=${size} height=${size} aria-hidden="true"><${Coin} /></svg>`;
+
+/** The wordmark while something loads: the coin is tossed out of the "o", flips, and drops back in. */
+export const TossedWordmark = ({ height = 44 }) => html`
+  <svg class="wordmark tossing" viewBox="4 -124 596 130" height=${height} role="img" aria-label="Montra">
+    <g class="toss-word"><path d=${LETTERS} fill="currentColor" /><g transform="translate(205.0 -44.9) scale(0.820)"><circle class="toss-hole" r="56" /></g></g>
+    <g transform="translate(205.0 -44.9) scale(0.820)" class="coin"><g class="toss-up"><g class="toss-flip"><circle class="toss-edge" r="56" cy="5" /><${Coin} /></g></g></g>
+  </svg>`;

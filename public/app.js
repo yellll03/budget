@@ -1,7 +1,7 @@
 // The app frame: loads the records, moves between pages, saves changes and offers undo.
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
 import { Guard, Icon, api, openSheet } from './ui.js';
-import { Mark, Wordmark } from './brand.js';
+import { Mark, TossedWordmark, Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome, resetCode } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Accounts, canTransfer } from './accounts-page.js';
@@ -23,7 +23,11 @@ const saved = (key, value) => { try { return localStorage.getItem(key) === value
 const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage is off: it starts fresh next time */ } };
 const menuIsSlim = () => saved(MENU, 'slim');
 
-const Loading = () => html`<p role="status">Loading your records</p>`;
+function Loading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(timer); }, []);
+  return html`<div class="center"><${TossedWordmark} /><p role="status">${slow ? 'Still loading. Your connection may be slow.' : 'Loading your records'}</p></div>`;
+}
 
 /** The menu on phones. It opens from the side and closes once a page is chosen. */
 function PhoneMenu({ children, onClose }) {
@@ -169,9 +173,9 @@ function App() {
   if (failure && !state) {
     return html`<div class="center"><${Wordmark} height="30" /><p>${failure}</p><button type="button" class="primary" onClick=${load}>Try Again</button></div>`;
   }
-  if (!session) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
+  if (!session) return html`<${Loading} />`;
   if (!session.username || (session.firebase && resetCode())) return html`<${Entry} inviteOnly=${session.invite_only} firebase=${session.firebase} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
-  if (!state) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
+  if (!state) return html`<${Loading} />`;
 
   const app = {
     state, view, session, page, tab, day, setDay, sheet, chat, setChat, shown, setShown,
