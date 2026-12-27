@@ -276,7 +276,7 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
     ${typeof children === 'function' ? children(values) : children}
     ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}
     ${asking ? html`<div class="confirm" role="alert"><p>${remove.question}</p>
-        <div class="buttons"><button type="button" class="danger" disabled=${working} onClick=${() => attempt(remove.run)}>Delete ${remove.what}</button>
+        <div class="buttons"><button type="button" class="danger with-icon" disabled=${working} onClick=${() => attempt(remove.run)}><${Icon} name="trash" size="18" />Delete ${remove.what}</button>
         <button type="button" autoFocus data-keep onClick=${keep}>Keep ${remove.what}</button></div></div>`
       : html`<div class="buttons"><button class=${danger ? 'danger' : 'primary'} disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${secondary}
         ${remove && html`<button type="button" ref=${removing} class="link end danger-text with-icon" onClick=${() => setAsking(true)}><${Icon} name="trash" size="18" />Delete</button>`}</div>`}
