@@ -115,13 +115,32 @@ export function goalProgress(state, goal, cycle) {
 
 export const JAR_AMOUNTS = [2000, 5000, 10000, 20000, 50000, 100000];
 
-/** The jar with what was dropped on each day. Null until the person starts one. */
+/** The jar with what is still inside from each day. Null until the person starts one. */
 export function jarView(state) {
   const goal = state.goals.find((g) => g.jar_amount);
   if (!goal) return null;
+  const moves = state.moves.filter((m) => m.goal_id === goal.id).sort((a, b) => a.id - b.id); // as they were recorded
+  const saved = sum(moves, (m) => m.amount);
+  // Money taken out uses up the coins that were inside at the time, oldest day first.
+  // Only what is still inside counts as saved on its day.
+  const coins = [];
+  let owing = 0;
+  for (const move of moves) {
+    if (move.amount > 0) coins.push({ date: move.date, left: move.amount });
+    else owing -= move.amount;
+    for (const coin of coins.filter((c) => c.left > 0).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+      const used = Math.min(coin.left, owing);
+      coin.left -= used;
+      owing -= used;
+    }
+  }
+  const inside = coins.filter((c) => c.left > 0);
   const drops = new Map();
-  const coins = state.moves.filter((m) => m.goal_id === goal.id && m.amount > 0);
-  for (const { date, amount } of coins) drops.set(date, (drops.get(date) ?? 0) + amount);
+  const times = new Map();
+  for (const { date, left } of inside) {
+    drops.set(date, (drops.get(date) ?? 0) + left);
+    times.set(date, (times.get(date) ?? 0) + 1);
+  }
   // One turn is a day, or a week that starts on the person's own first day.
   const turn = (date) => (goal.jar_every === 'week' ? startOfWeek(date, state.settings.week_start) : date);
   const turns = new Set([...drops.keys()].map(turn));
@@ -129,12 +148,7 @@ export function jarView(state) {
   const step = goal.jar_every === 'week' ? -7 : -1;
   let streak = 0;
   for (let at = turns.has(now) ? now : addDays(now, step); turns.has(at); at = addDays(at, step)) streak += 1;
-  // Taking money out takes coins out too, newest first. A coin that is only partly used stays.
-  const saved = savedIn(state, goal.id);
-  const inside = [...coins].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
-  let count = 0;
-  for (let left = saved; left > 0 && count < inside.length; count++) left -= inside[count].amount;
-  return { ...goal, drops, count, dropped: coins.length, saved, done: turns.has(now), streak };
+  return { ...goal, drops, times, count: inside.length, dropped: coins.length, saved, done: turns.has(now), streak };
 }
 
 /** What the jar could hold on a later date if no turn is missed, this one included when it is still open. */

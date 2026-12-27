@@ -507,11 +507,15 @@ describe('accounts and net savings', () => {
     const out = (amount) => api('POST', `/api/goals/${jar.id}/moves`, { direction: 'out', amount });
     assert.deepEqual([jar.count, jar.dropped], [3, 3]);
     await out(P(70)); // one whole coin and part of another
-    assert.deepEqual([(await view()).jar.saved, (await view()).jar.count], [P(80), 2]);
+    let now = (await view()).jar; // the oldest go first, and their days are no longer marked as saved
+    assert.deepEqual([now.saved, now.count, [...now.drops], now.done], [P(80), 2, [['2026-01-13', P(30)], [today, P(50)]], true]);
     await out(P(80));
-    assert.deepEqual([(await view()).jar.saved, (await view()).jar.count, (await view()).cash], [0, 0, P(1000)]);
+    now = (await view()).jar;
+    assert.deepEqual([now.saved, now.count, now.drops.size, now.done, (await view()).cash], [0, 0, 0, false, P(1000)]);
+    // A missed day added after that is new money, so it stays marked.
+    await api('POST', '/api/jar/drop', { date: '2026-01-05' });
     await api('POST', '/api/jar/drop', { date: today });
-    assert.equal((await view()).jar.count, 1);
+    assert.deepEqual([...(await view()).jar.drops], [['2026-01-05', P(50)], [today, P(50)]]);
   });
   it('counts a weekly jar by the week', async () => {
     await earn(P(1000));

@@ -596,21 +596,32 @@ i.brand { background: var(--brand); } i.gold { background: var(--gold); }
 .coins span { display: grid; place-items: center; min-height: 52px; border: 1.5px solid var(--button-line); border-radius: 14px; font-weight: 650; font-size: 1.0625rem; }
 .coins input:checked + span { background: var(--gold); border-color: var(--gold); }
 .coins input:focus-visible + span { outline: 3px solid var(--gold-deep); outline-offset: 2px; }
-.jar-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; margin-top: 6px; color: var(--muted); }
-.jar-line strong { color: var(--ink); }
-.jar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.jar-day { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 54px; padding: 6px 9px; border: 1.5px solid transparent; border-radius: 10px; background: var(--page); color: var(--muted); font-weight: 500; line-height: 1.2; text-align: left; }
-.jar-day b { font-weight: 600; }
-.jar-day small { color: inherit; font-size: .8125rem; font-weight: 600; }
-button.jar-day:hover { border-color: var(--gold-deep); background: var(--gold-soft); }
-.jar-day.today { border-color: var(--brand); color: var(--brand); }
-.plan.jar-day, .shade.plan { background: var(--white); border: 1.5px dashed var(--button-line); }
-.s1, .jar-day.s1, button.jar-day.s1:hover { background: #f8d989; color: var(--ink); } .s2, .jar-day.s2, button.jar-day.s2:hover { background: #f2b632; color: var(--ink); } .s3, .jar-day.s3, button.jar-day.s3:hover { background: #d98f12; color: var(--ink); }
-.shade { display: inline-block; width: 16px; height: 16px; margin-right: 7px; border-radius: 5px; vertical-align: -3px; }
+.jar-page .jar-calendar { display: grid; gap: 20px 32px; }
+.jar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px; margin-top: 10px; }
+.jar-week { padding-bottom: 4px; text-align: center; color: var(--muted); font-size: .8125rem; font-weight: 500; }
+/* Each day is a coin. Its ring and shade say what happened. */
+.jar-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-height: 66px; padding: 3px 0 0; border: 0; border-radius: 12px; background: none; color: var(--muted); font-weight: 500; line-height: 1.15; }
+.jar-day b { position: relative; display: grid; place-items: center; width: 42px; height: 42px; border: 2px solid transparent; border-radius: 50%; font-weight: 600; }
+.jar-day small { color: var(--ink); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.jar-day .out { color: var(--error); }
+button.jar-day:is(:hover, :active) { background: none; }
+button.jar-day:hover b { border-color: var(--gold-deep); }
+.jar-one b, .jar-two b { color: var(--ink); font-weight: 700; }
+.jar-one b, .shade.jar-one { background: #f8d989; border-color: #e3b23c; }
+.jar-two b, .shade.jar-two { background: #eda51f; border-color: #a86c06; }
+.jar-one b, .jar-two b { box-shadow: inset 0 0 0 2px rgb(255 255 255 / .45); }
+.jar-plan b, .shade.jar-plan { border: 1.5px dashed #cdbfb5; }
+.jar-day.today b { border: 2px solid var(--brand); }
+.jar-day.today:not(.jar-one, .jar-two) :is(b, small:not(.out)) { color: var(--brand); }
+.jar-goal { display: grid; gap: 6px; padding: 14px 16px; border-radius: 14px; background: var(--gold-soft); }
+.jar-goal strong { font-size: 1.75rem; font-weight: 750; letter-spacing: -.02em; line-height: 1.1; }
+.jar-goal .meter { background: #eadfbd; }
+.jar-month { align-self: start; display: grid; gap: 10px; }
+.shade { display: inline-block; width: 16px; height: 16px; margin-right: 7px; border: 2px solid; border-radius: 50%; vertical-align: -3px; }
 .jar-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 20px; border: 0; border-radius: 16px; text-align: left; font-weight: 400; }
 .jar-link small { display: block; } .jar-link .num { font-weight: 600; }
-@container page (min-width: 800px) { .jar-top { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
-@container page (max-width: 520px) { .jar-now { gap: 16px; } .jar-picture { width: 118px; } .jar-start { gap: 12px; } .jar-days { gap: 4px; } .jar-day { min-height: 48px; padding: 4px; } .jar-day small { font-size: .6875rem; letter-spacing: -.03em; white-space: nowrap; } .jar-now .add { padding-inline: 14px; white-space: nowrap; } .cards .card-face { aspect-ratio: 1.9; } }
+@container page (min-width: 800px) { .jar-page .jar-calendar { grid-template-columns: minmax(0, 1fr) minmax(230px, 280px); } .jar-top { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
+@container page (max-width: 520px) { .jar-now { gap: 16px; } .jar-picture { width: 118px; } .jar-start { gap: 12px; } .jar-day { min-height: 60px; } .jar-day b { width: 36px; height: 36px; } .jar-day small { font-size: .6875rem; letter-spacing: -.02em; } .jar-now .add { padding-inline: 14px; white-space: nowrap; } .cards .card-face { aspect-ratio: 1.9; } }
 
 /* An account, drawn like the card in a wallet */
 .card-face { --shine: rgb(255 255 255 / .09); --on: #fff; --soft: rgb(255 255 255 / .84); display: flex; flex-direction: column; width: 100%; max-width: 330px; aspect-ratio: 1.586; padding: 16px 18px 14px; border-radius: 14px; color: var(--on); background: linear-gradient(115deg, transparent 52%, var(--shine) 52% 74%, transparent 74%), var(--card); box-shadow: 0 1px 2px rgb(42 28 30 / .25), 0 8px 18px -10px rgb(42 28 30 / .55); text-align: left; font-weight: 500; line-height: 1.3; }
