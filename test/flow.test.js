@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { createBudget } from '../src/budget.js';
 import { openDatabase } from '../src/db.js';
 import { answer, examples } from '../public/assistant.js';
-import { payingWarning, savingProblem, sourceFor, sourceProblem } from '../public/checks.js';
+import { afterDeleting, payingWarning, savingProblem, sourceFor, sourceProblem } from '../public/checks.js';
 import { overview } from '../public/money.js';
 import { useCurrency } from '../public/format.js';
 
@@ -143,5 +143,50 @@ describe('smaller checks', () => {
     assert.deepEqual(examples('USD')[0], 'I spent $5 on food today');
     assert.equal(ask(examples('USD')[0]).action.draft.amount, 500);
     useCurrency('PHP');
+  });
+});
+
+describe('deleting a goal', () => {
+  it('leaves its money in the savings account and changes no balance', () => {
+    const bpi = account('BPI', 'everyday', 500000); const gcash = account('GCash', 'everyday', 0); const maya = account('Maya', 'savings', 90000);
+    b.saveGoal(null, { name: 'Trip', target: 1000000, saved: 60000, account_id: maya });
+    const trip = state().goals.at(-1).id;
+    b.moveGoalMoney(trip, { direction: 'in', amount: 80000, account_id: bpi });
+    b.moveGoalMoney(trip, { direction: 'out', amount: 30000, account_id: gcash });
+    const before = view(); const kept = held();
+    assert.match(afterDeleting(before, before.goals[0]), /₱1,100 saved stays in Maya/);
+    b.deleteGoal(trip);
+    const after = view();
+    assert.deepEqual(held(), kept);
+    assert.deepEqual([after.cash, after.all_money, after.loose, after.net], [before.cash, before.all_money, before.loose, before.net]);
+    const place = after.accounts.find((a) => a.id === maya);
+    assert.deepEqual([place.for_goals, place.free, after.protected_savings], [0, place.balance, 0]);
+    assert.deepEqual(state().transfers.map((t) => [t.from_id, t.to_id, t.amount]).sort(), [[bpi, maya, 80000], [maya, gcash, 30000]].sort());
+    b.transfer({ from_id: maya, to_id: bpi, amount: place.free, date: today }); // and all of it can be moved out to spend
+    assert.equal(held().Maya, 0);
+    assert.equal(view().cash, before.cash + place.free);
+  });
+  it('lets a new goal use the money that stayed', () => {
+    const bpi = account('BPI', 'everyday', 500000); const maya = account('Maya', 'savings', 0);
+    const trip = goal('Trip', 100000, maya);
+    b.moveGoalMoney(trip, { direction: 'in', amount: 50000, account_id: bpi });
+    b.deleteGoal(trip);
+    b.saveGoal(null, { name: 'Laptop', target: 100000, saved: 50000, account_id: maya });
+    assert.deepEqual([held(), view().goals[0].saved, view().cash], [{ BPI: 450000, Maya: 50000 }, 50000, 450000]);
+  });
+  it('does the same for the jar', () => {
+    const bpi = account('BPI', 'everyday', 500000); const maya = account('Maya', 'savings', 0);
+    b.saveJar({ amount: 5000, every: 'day', account_id: maya });
+    b.dropInJar({ date: today, account_id: bpi });
+    b.deleteGoal(view().jar.id);
+    assert.deepEqual([held(), view().cash], [{ BPI: 495000, Maya: 5000 }, 495000]);
+  });
+  it('gives back money that was only set aside', () => {
+    const bpi = account('BPI', 'everyday', 500000);
+    const trip = goal('Trip', 100000);
+    b.moveGoalMoney(trip, { direction: 'in', amount: 50000, account_id: bpi });
+    assert.match(afterDeleting(view(), view().goals[0]), /returns to your balance/);
+    b.deleteGoal(trip);
+    assert.deepEqual([held(), view().cash], [{ BPI: 500000 }, 500000]);
   });
 });

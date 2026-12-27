@@ -93,3 +93,11 @@ export const pastDue = (today) => (value) => (value && value < today ? 'This dat
 
 /** Custom and irregular cycles don't repeat by themselves, so someone has to start the next one. */
 export const cycleEnded = (state, view) => ['custom', 'irregular'].includes(view.cycle.type) && view.cycle.end < state.today;
+
+/** Where a goal's money goes when the goal is deleted. Only the plan is removed: savings stay in their account. */
+export function afterDeleting(view, goal) {
+  if (!(goal.saved > 0)) return '';
+  const place = view.accounts.find((a) => a.id === goal.account_id);
+  return place ? ` The ${money(goal.saved)} saved stays in ${place.name}, no longer for a goal. To spend it, transfer it to an everyday account.`
+    : ` The ${money(goal.saved)} saved returns to your balance to spend.`;
+}

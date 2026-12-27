@@ -5,7 +5,7 @@ import { Coin } from './brand.js';
 import { addDays, addMonths, startOfWeek } from './dates.js';
 import { fullDate, longDate, money, shortDate, symbol } from './format.js';
 import { JAR_AMOUNTS, jarBy } from './money.js';
-import { sourceFor, sourceProblem } from './checks.js';
+import { afterDeleting, sourceFor, sourceProblem } from './checks.js';
 import { monthGrid } from './calendar-data.js';
 import { accountField } from './accounts-page.js';
 
@@ -50,7 +50,7 @@ export function JarForm({ app, jar }) {
     <${Form} submit=${jar ? 'Save Changes' : 'Start My Jar'} initial=${{ jar_every: jar?.jar_every ?? 'day', account_id: jar ? jar.account_id : state.accounts.find((a) => a.use === 'savings' && a.counted)?.id }}
       fields=${[{ name: 'jar_every', label: 'How often?', kind: 'choice', options: [['day', 'Every day'], ['week', 'Every week']] }, ...accountField(view, 'savings', 'Keep Money In')]}
       onSubmit=${(v) => app.act(jar ? 'Changes saved' : 'Your jar is ready', 'PUT', 'jar', { amount, every: v.jar_every, account_id: v.account_id ?? null })}
-      remove=${jar && { what: 'Jar', question: `Delete your jar? The ${money(jar.saved)} in it returns to your balance.`, run: () => app.act('Jar deleted', 'DELETE', `goals/${jar.id}`) }}>
+      remove=${jar && { what: 'Jar', question: `Delete your jar?${afterDeleting(view, jar)}`, run: () => app.act('Jar deleted', 'DELETE', `goals/${jar.id}`) }}>
       ${(v) => html`<p class="forecast" role="status">You could save <strong>${peso(jarBy(state, plan(v), addDays(state.today, 29)).more)}</strong> in 30 days and <strong>${peso(jarBy(state, plan(v), addDays(addMonths(state.today, 12), -1)).more)}</strong> in a year.</p>`}<//>`;
 }
 

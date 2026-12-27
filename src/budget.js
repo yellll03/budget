@@ -371,8 +371,23 @@ export function createBudget(db, today) {
     run('UPDATE goal_moves SET kept_in = ? WHERE goal_id = ?', account, id);
     run('UPDATE goals SET account_id = ? WHERE id = ?', account, id);
   }
+  /**
+   * Deleting a goal removes the plan, not the money. What is kept in a savings account stays there, no longer
+   * for a goal, and the contributions stay in the history as transfers. Money that was only set aside, not kept
+   * in a savings account, becomes everyday money again.
+   */
   function deleteGoal(id) {
     find('goals', id, 'goal');
+    for (const move of all('SELECT * FROM goal_moves WHERE goal_id = ? AND kept_in IS NOT NULL ORDER BY id', id)) {
+      if (move.account_id == null) {
+        // Its other side is not an account, so there is no transfer to show.
+        run('UPDATE accounts SET opening = opening + ? WHERE id = ?', move.amount, move.kept_in);
+        run('UPDATE settings SET opening_cash = opening_cash - ?', move.amount);
+        continue;
+      }
+      const [from, to] = move.amount > 0 ? [move.account_id, move.kept_in] : [move.kept_in, move.account_id];
+      run('INSERT INTO transfers (from_id, to_id, amount, cash_change, date) VALUES (?, ?, ?, ?, ?)', from, to, Math.abs(move.amount), -move.amount, move.date);
+    }
     run('DELETE FROM goals WHERE id = ?', id);
   }
   function moveGoalMoney(id, input) {

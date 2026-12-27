@@ -8,7 +8,7 @@ import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
 import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
-import { balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, transactionWarning } from './checks.js';
+import { afterDeleting, balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
 
@@ -157,7 +157,7 @@ function Goal({ app, goal = {} }) {
     ]}
     onSubmit=${(v) => { const ready = goal.id ? v : goalName(v); return app.act(goal.id ? 'Changes saved' : `${ready.name.trim()} added`, goal.id ? 'PUT' : 'POST', `goals${goal.id ? `/${goal.id}` : ''}`, ready); }}
     remove=${goal.id && {
-      what: 'Goal', question: `Delete ${goal.name}? Money saved for it returns to your balance.`,
+      what: 'Goal', question: `Delete ${goal.name}?${afterDeleting(view, progress)}`,
       run: () => app.act(`${goal.name} deleted`, 'DELETE', `goals/${goal.id}`),
     }}>${forecast}<//>`;
 }
