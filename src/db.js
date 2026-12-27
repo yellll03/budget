@@ -64,7 +64,7 @@ const SCHEMA = `
 
 const STARTER_CATEGORIES = ['Food', 'Transport', 'School', 'Load and data', 'Fun', 'Other'];
 
-const VERSION = 7;
+export const VERSION = 7;
 
 const MONTRA = `
   ALTER TABLE categories RENAME COLUMN weekly_limit TO plan;

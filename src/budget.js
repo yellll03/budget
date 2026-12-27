@@ -17,7 +17,7 @@ export class InputError extends Error {
 const wrong = (field, message, status = 400) => new InputError(message, status, { [field]: message });
 
 const MAX_AMOUNT = 100_000_000_00; // 100 million, in centavos
-const TABLES = ['settings', 'accounts', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves', 'transfers', 'notes']; // parents first
+export const TABLES = ['settings', 'accounts', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves', 'transfers', 'notes']; // parents first
 const CARD_COLORS = ['burgundy', 'navy', 'green', 'plum', 'ink', 'gold'];
 const CURRENCIES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD', 'CAD'];
 
@@ -134,7 +134,7 @@ export function createBudget(db, today) {
 
   function undo(input) {
     const row = one('SELECT data FROM undo WHERE token = ?', String(input.token ?? ''));
-    if (!row) throw new InputError('That can’t be undone any more, because something changed after it.', 409);
+    if (!row?.data) throw new InputError('That can’t be undone any more, because something changed after it.', 409);
     const copy = JSON.parse(row.data);
     const tables = TABLES.filter((table) => copy[table]);
     inTransaction(db, () => {

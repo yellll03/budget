@@ -10,6 +10,7 @@ import { JarPage } from './jar.js';
 import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
 import { lookAhead } from './calendar-data.js';
+import { keepOn } from './reminders.js';
 import { hideMoney, longDate, shortDate, useCurrency } from './format.js';
 
 const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['jar', 'Savings Jar'], ['assistant', 'Assistant']];
@@ -71,6 +72,7 @@ function App() {
         setToast(null); // an older Undo no longer applies
       } else setState(null);
       setSession(next);
+      if (next.username) keepOn(next);
     } catch (error) { setFailure(error.message); }
   }, []);
   useEffect(() => { load(); }, [load]);

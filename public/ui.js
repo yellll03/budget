@@ -22,7 +22,8 @@ export async function api(method, path, body) {
   } catch {
     throw new Error('Can’t reach Montra. What you typed is still here. Check your connection, then try again.');
   }
-  if (text !== undefined) unsure = null; // answered, so the next one is a new change
+  // Answered, so the next one is a new change. A 503 means the server can't tell if it was saved.
+  if (text !== undefined && response.status !== 503) unsure = null;
   const data = await response.json().catch(() => ({ error: 'Something went wrong. Try again in a moment.' }));
   if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status, fields: data.fields });
   return data;

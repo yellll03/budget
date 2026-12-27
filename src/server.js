@@ -3,8 +3,11 @@
 import { fileURLToPath } from 'node:url';
 import { openAccounts } from './accounts.js';
 import { createApp } from './app.js';
+import { createCloud } from './cloud.js';
 import { todayIn } from './dates.js';
 import { createFirebase } from './firebase.js';
+import { createGoogle, readServiceAccount } from './google.js';
+import { createPush, createReminders } from './reminders.js';
 
 const { env } = process;
 const online = Boolean(env.RAILWAY_ENVIRONMENT_ID); // Railway sets this itself
@@ -18,7 +21,20 @@ if (online && !env.RAILWAY_VOLUME_MOUNT_PATH) {
   process.exit(1);
 }
 
-const accounts = openAccounts(dataDir, () => todayIn(timeZone));
+const today = () => todayIn(timeZone);
+const stop = (message) => { console.error(message); process.exit(1); };
+
+// With a service account, records are kept in Firestore and reminders can be sent. This one IS a secret.
+let google = null;
+let accounts;
+try {
+  if (env.FIREBASE_SERVICE_ACCOUNT) {
+    const key = readServiceAccount(env.FIREBASE_SERVICE_ACCOUNT);
+    if (env.FIREBASE_PROJECT_ID && env.FIREBASE_PROJECT_ID.trim() !== key.projectId) throw new Error('FIREBASE_SERVICE_ACCOUNT belongs to a different project than FIREBASE_PROJECT_ID.');
+    google = { projectId: key.projectId, call: createGoogle(key) };
+  }
+  accounts = openAccounts(dataDir, today, google && createCloud({ ...google, today }));
+} catch (error) { stop(error.message); }
 // Anyone can sign up unless INVITE_ONLY is "true", which also needs a SIGNUP_CODE.
 const inviteOnly = env.INVITE_ONLY === 'true';
 if (inviteOnly && !env.SIGNUP_CODE) {
@@ -28,7 +44,11 @@ if (inviteOnly && !env.SIGNUP_CODE) {
 // Google sign-in and reset emails switch on when both are set. Neither is a secret: Firebase puts them in every web page.
 const firebase = env.FIREBASE_API_KEY && env.FIREBASE_PROJECT_ID
   ? createFirebase({ apiKey: env.FIREBASE_API_KEY.trim(), projectId: env.FIREBASE_PROJECT_ID.trim() }) : null;
-const server = createApp({ accounts, online, inviteCode: inviteOnly ? env.SIGNUP_CODE : '', firebase });
+const [apiKey, appId, vapidKey] = [env.FIREBASE_API_KEY, env.FIREBASE_APP_ID, env.FIREBASE_VAPID_KEY].map((value) => value?.trim());
+const reminders = google && firebase && appId && vapidKey
+  ? { settings: { apiKey, projectId: google.projectId, appId, messagingSenderId: appId.split(':')[1], vapidKey }, send: createPush(google) } : null;
+const server = createApp({ accounts, online, inviteCode: inviteOnly ? env.SIGNUP_CODE : '', firebase, reminders });
+if (reminders) createReminders({ accounts, send: reminders.send, today, timeZone }).start();
 
 server.on('error', (error) => {
   if (error.code !== 'EADDRINUSE') throw error;
@@ -39,7 +59,7 @@ server.on('error', (error) => {
 // Offline, only this computer can connect. Railway needs the app open to its network.
 server.listen(port, online ? '0.0.0.0' : '127.0.0.1', () => {
   console.log(online ? `Montra is running on port ${port}` : `Montra is running at http://localhost:${port}`);
-  console.log(`Data is saved in ${dataDir}`);
+  console.log(google ? `Records are saved in Firestore (${google.projectId}), accounts in ${dataDir}` : `Data is saved in ${dataDir}`);
 });
 
 for (const signal of ['SIGTERM', 'SIGINT']) {

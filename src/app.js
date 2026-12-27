@@ -14,6 +14,7 @@ const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.webmanifest': 'application/manifest+json',
 };
 
 function buildRoutes() {
@@ -90,8 +91,8 @@ function sendJson(response, status, data) {
   response.end(JSON.stringify(data ?? { ok: true }));
 }
 
-/** Google's sign-in window needs these. Without Firebase, nothing outside Montra is allowed. */
-const googlePolicy = (projectId) => `; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://${projectId}.firebaseapp.com`;
+/** Google's sign-in window and reminders need these. Without Firebase, nothing outside Montra is allowed. */
+const googlePolicy = (projectId) => `; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com; frame-src https://${projectId}.firebaseapp.com`;
 
 async function sendFile(response, pathname, extraPolicy = '') {
   const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
@@ -123,8 +124,9 @@ const readToken = (request) => [COOKIE, OLD_COOKIE]
  * online      true behind Railway's HTTPS: secure cookies, and trust its X-Real-IP header
  * inviteCode  when set, people need this code to create an account; normally empty
  * firebase    what createFirebase() returns, or null: then there is no Google button and no reset email
+ * reminders   { settings, send }, or null: then reminders can't be turned on
  */
-export function createApp({ accounts, online = false, inviteCode = '', firebase = null }) {
+export function createApp({ accounts, online = false, inviteCode = '', firebase = null, reminders = null }) {
   const extraPolicy = firebase ? googlePolicy(firebase.settings.projectId) : '';
   const routes = buildRoutes();
   const signInLimit = createLimiter(10, 15);
@@ -133,6 +135,7 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
   const nameLimit = createLimiter(200, 60);
   const googleLimit = createLimiter(30, 15);
   const resetLimit = createLimiter(10, 60);
+  const deviceLimit = createLimiter(30, 60);
   const inboxLimit = createLimiter(3, 60); // emails to one address
 
   /** Without `remember`, the cookie has no end date and the browser drops it when it closes. */
@@ -150,7 +153,7 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
     switch (`${request.method} ${path}`) {
       case 'GET /api/session': {
         const user = accounts.userForToken(readToken(request));
-        return { username: user?.username ?? null, email: user?.email ?? null, google: Boolean(user?.google_id), invite_only: Boolean(inviteCode), firebase: firebase?.settings ?? null };
+        return { username: user?.username ?? null, email: user?.email ?? null, google: Boolean(user?.google_id), invite_only: Boolean(inviteCode), firebase: firebase?.settings ?? null, reminders: reminders?.settings ?? null };
       }
       case 'POST /api/signup': {
         signUpTries.check(ip);
@@ -233,6 +236,23 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
     return { ok: true };
   }
 
+  /** This browser asks for reminders, or stops them. `hello` sends one right away, so the person sees that it works. */
+  async function deviceRoute(request, path, body, user) {
+    if (path !== '/api/device' || !reminders || !['PUT', 'DELETE'].includes(request.method)) return undefined;
+    const session = readToken(request);
+    if (request.method === 'DELETE') { accounts.removeOwnDevice(session); return { ok: true }; }
+    deviceLimit.check(user.id);
+    accounts.addDevice(session, body.token);
+    if (body.hello !== true) return { ok: true };
+    const failed = () => { accounts.removeOwnDevice(session); return new InputError('Reminders could not be turned on. Try again in a moment.', 502); };
+    let sent;
+    try {
+      sent = await reminders.send(body.token, { title: 'Reminders are on', body: 'Montra will tell you about bills and paydays.', link: '/#calendar' });
+    } catch (error) { console.error('The first reminder was not sent.', error.message); throw failed(); }
+    if (!sent) throw failed();
+    return { ok: true };
+  }
+
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
@@ -257,15 +277,18 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
       if (!user) throw new InputError('Sign in to continue.', 401);
       const account = await accountRoute(request, response, url.pathname, body, user);
       if (account) return sendJson(response, 200, account);
+      const device = await deviceRoute(request, url.pathname, body, user);
+      if (device) return sendJson(response, 200, device);
 
       const matches = routes.filter((route) => route.pattern.test(url.pathname));
       const route = matches.find((candidate) => candidate.method === request.method);
       if (!route) throw new InputError('Not found.', matches.length ? 405 : 404);
 
       const id = Number(url.pathname.match(route.pattern)[1]);
-      const budget = accounts.budgetFor(user.id);
-      const run = () => route.handler({ budget, id, body, query: url.searchParams });
-      const result = request.method === 'GET' || url.pathname === '/api/undo' ? run() : budget.once(request.headers['x-request-id'], run);
+      const result = await accounts.withBudget(user.id, (budget) => {
+        const run = () => route.handler({ budget, id, body, query: url.searchParams });
+        return request.method === 'GET' || url.pathname === '/api/undo' ? run() : budget.once(request.headers['x-request-id'], run);
+      });
       sendJson(response, 200, result);
     } catch (error) {
       if (error instanceof InputError) return sendJson(response, error.status, { error: error.message, fields: error.fields });
