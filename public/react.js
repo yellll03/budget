@@ -2,7 +2,7 @@
 import htm from './vendor/htm.js';
 
 const { React } = window;
-export const { useEffect, useMemo, useRef, useState, useId, useCallback } = React;
+export const { Component, useEffect, useMemo, useRef, useState, useId, useCallback } = React;
 export const html = htm.bind((type, props, ...children) => {
   if (props && typeof type === 'string') {
     if ('class' in props) { props.className = props.class || undefined; delete props.class; }

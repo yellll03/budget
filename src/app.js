@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { SESSION_DAYS } from './accounts.js';
 import { InputError } from './budget.js';
 import { createLimiter } from './limiter.js';
+import { emailProblem } from '../public/rules.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const TYPES = {
@@ -89,7 +90,10 @@ function sendJson(response, status, data) {
   response.end(JSON.stringify(data ?? { ok: true }));
 }
 
-async function sendFile(response, pathname) {
+/** Google's sign-in window needs these. Without Firebase, nothing outside Montra is allowed. */
+const googlePolicy = (projectId) => `; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://${projectId}.firebaseapp.com`;
+
+async function sendFile(response, pathname, extraPolicy = '') {
   const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
   if (!file.startsWith(PUBLIC + sep)) throw new InputError('Not found.', 404);
   let content;
@@ -103,7 +107,7 @@ async function sendFile(response, pathname) {
     'Cache-Control': 'no-cache',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" + extraPolicy,
   });
   response.end(content);
 }
@@ -118,12 +122,18 @@ const readToken = (request) => [COOKIE, OLD_COOKIE]
  * accounts    what openAccounts() returns
  * online      true behind Railway's HTTPS: secure cookies, and trust its X-Real-IP header
  * inviteCode  when set, people need this code to create an account; normally empty
+ * firebase    what createFirebase() returns, or null: then there is no Google button and no reset email
  */
-export function createApp({ accounts, online = false, inviteCode = '' }) {
+export function createApp({ accounts, online = false, inviteCode = '', firebase = null }) {
+  const extraPolicy = firebase ? googlePolicy(firebase.settings.projectId) : '';
   const routes = buildRoutes();
   const signInLimit = createLimiter(10, 15);
   const signUpTries = createLimiter(60, 60);
   const signUpLimit = createLimiter(10, 60);
+  const nameLimit = createLimiter(200, 60);
+  const googleLimit = createLimiter(30, 15);
+  const resetLimit = createLimiter(10, 60);
+  const inboxLimit = createLimiter(3, 60); // emails to one address
 
   /** Without `remember`, the cookie has no end date and the browser drops it when it closes. */
   function setCookie(response, token, remember = true) {
@@ -140,7 +150,7 @@ export function createApp({ accounts, online = false, inviteCode = '' }) {
     switch (`${request.method} ${path}`) {
       case 'GET /api/session': {
         const user = accounts.userForToken(readToken(request));
-        return { username: user?.username ?? null, email: user?.email ?? null, invite_only: Boolean(inviteCode) };
+        return { username: user?.username ?? null, email: user?.email ?? null, google: Boolean(user?.google_id), invite_only: Boolean(inviteCode), firebase: firebase?.settings ?? null };
       }
       case 'POST /api/signup': {
         signUpTries.check(ip);
@@ -158,6 +168,44 @@ export function createApp({ accounts, online = false, inviteCode = '' }) {
         signInLimit.check(key);
         setCookie(response, await accounts.signIn(body), body.remember === true);
         signInLimit.clear(key);
+        return { ok: true };
+      }
+      case 'POST /api/username': // asked while someone types, so a taken name shows right away
+        nameLimit.check(ip);
+        return { taken: accounts.usernameTaken(body.username) };
+      case 'POST /api/google': {
+        if (!firebase) return undefined;
+        googleLimit.check(ip);
+        const person = await firebase.whoIs(body.token);
+        if (body.password !== undefined) signInLimit.check(`google ${person.uid}`);
+        setCookie(response, await accounts.signInWithGoogle(person, { password: body.password, mayCreate: !inviteCode }));
+        return { ok: true };
+      }
+      case 'POST /api/forgot': {
+        if (!firebase) return undefined;
+        resetLimit.check(ip);
+        const email = String(body.email ?? '').trim().toLowerCase().slice(0, 254);
+        const problem = emailProblem(email);
+        if (problem) throw new InputError(problem, 400, { email: problem });
+        // The answer is the same, and just as fast, whether or not the address has an account.
+        if (accounts.hasEmail(email)) {
+          try {
+            inboxLimit.check(email);
+            firebase.sendReset(email).catch((error) => console.error('Reset email was not sent.', error.message));
+          } catch { /* enough emails were sent to this address already */ }
+        }
+        return { ok: true };
+      }
+      case 'POST /api/reset/check':
+        if (!firebase) return undefined;
+        resetLimit.check(`check ${ip}`);
+        return { email: await firebase.readCode(body.code) };
+      case 'POST /api/reset': {
+        if (!firebase) return undefined;
+        resetLimit.check(`reset ${ip}`);
+        accounts.checkReset(await firebase.readCode(body.code), body.password);
+        await accounts.resetPassword(await firebase.useCode(body.code), body.password);
+        setCookie(response, null);
         return { ok: true };
       }
       case 'POST /api/signout':
@@ -192,7 +240,7 @@ export function createApp({ accounts, online = false, inviteCode = '' }) {
       if (url.pathname === '/healthz') return sendJson(response, 200);
       if (!url.pathname.startsWith('/api/')) {
         if (request.method !== 'GET') throw new InputError('Not found.', 404);
-        return await sendFile(response, decodeURIComponent(url.pathname));
+        return await sendFile(response, decodeURIComponent(url.pathname), extraPolicy);
       }
 
       // Browsers name the site a change came from. Refuse changes sent by other sites.

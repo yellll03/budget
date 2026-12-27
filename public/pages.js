@@ -193,7 +193,9 @@ function Plan({ app }) {
 function Transactions({ app }) {
   const { state, view } = app;
   const [text, setText] = useState('');
-  const { shown: filter, setShown: setFilter } = app;
+  // A category or account that has since been deleted can't stay chosen.
+  const exists = [...state.categories.map((c) => `c${c.id}`), ...state.accounts.map((a) => `a${a.id}`), 'cycle', 'all', 'income', 'bills'].includes(app.shown);
+  const [filter, setFilter] = [exists ? app.shown : 'cycle', app.setShown];
   const [limit, setLimit] = useState(60);
   const search = text.trim().toLowerCase();
   const list = state.transactions.filter((t) => {

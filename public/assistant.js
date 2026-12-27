@@ -109,13 +109,15 @@ function lateGoal(state, view) {
   };
 }
 
+const onCards = (view) => (view.owed > 0 ? [['Owed on credit cards', money(view.owed)]] : []);
+
 function shortfall(state, view) {
   if (view.safe >= 0 || balanceUnknown(state)) return null;
   return {
-    brief: `Bills and planned savings need ${money(-view.safe)} more than your balance.`,
+    brief: `${view.owed > 0 ? 'Bills, cards and planned savings' : 'Bills and planned savings'} need ${money(-view.safe)} more than your balance.`,
     id: 'short', topic: 'Alert', title: 'Your balance won’t cover everything planned',
     body: `This looks ahead to ${shortDate(view.until)}. Saving a little less this cycle or asking to move a due date are both reasonable ways to close the gap.`,
-    facts: [['Cash now', money(view.cash)], ['Bills to pay', money(view.reserved)], ['Planned savings', money(view.to_save)]],
+    facts: [['Cash now', money(view.cash)], ['Bills to pay', money(view.reserved)], ['Planned savings', money(view.to_save)], ...onCards(view)],
     action: { type: 'go', label: 'View Bills', to: 'budget', tab: 'bills' },
   };
 }
@@ -295,8 +297,8 @@ export function answer(message, state, view) {
   if (/\b(how much|safe|left|balance|cash|spend)\b/i.test(text)) {
     return say(view.safe >= 0
       ? `You can safely spend ${money(view.safe)} until ${shortDate(view.until)}, about ${money(view.per_day)} a day.`
-      : `Bills and savings need ${money(-view.safe)} more than you have right now.`, {
-      facts: [['Cash now', money(view.cash)], ['Set aside for bills', money(view.reserved)], ['Set aside for savings', money(view.to_save)]],
+      : `${view.owed > 0 ? 'Bills, cards and savings' : 'Bills and savings'} need ${money(-view.safe)} more than you have right now.`, {
+      facts: [['Cash now', money(view.cash)], ['Set aside for bills', money(view.reserved)], ['Set aside for savings', money(view.to_save)], ...onCards(view)],
     });
   }
   if (/\b(goal|sav)/i.test(text)) {

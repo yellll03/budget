@@ -1,5 +1,5 @@
 // Building blocks used on every page.
-import { html, useEffect, useId, useRef, useState } from './react.js';
+import { Component, html, useEffect, useId, useRef, useState } from './react.js';
 import { ICONS } from './icons.js';
 import { amountProblem, money, moneyInput, parseMoney, symbol } from './format.js';
 
@@ -29,6 +29,17 @@ export async function api(method, path, body) {
 }
 
 // ---------- Small pieces ----------
+
+/** If one page or form fails to draw, the rest of Montra stays usable. */
+export class Guard extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return html`<div class="blank" role="alert"><h2>This part could not open</h2><p>Your records are safe. Reload the page, then try again.</p>
+      <button type="button" class="primary" onClick=${() => window.location.reload()}>Reload</button></div>`;
+  }
+}
 
 export const Icon = ({ name, size = 22 }) => html`
   <svg class="icon" viewBox="0 0 256 256" width=${size} height=${size} fill="currentColor" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
@@ -60,7 +71,7 @@ export const Badge = ({ name = '', icon }) => {
  * rows: [key, label, amount, onClick, what the button does]. The last one is the answer, under a double line.
  */
 export const Statement = ({ rows }) => html`<table class="statement"><tbody>${rows.map(([key, label, amount, open, hint], i) => html`
-  <tr key=${key} class=${i === rows.length - 1 ? 'total' : ''}><th scope="row"><i class=${key} aria-hidden="true" />${open ? html`<button type="button" class="line-link" onClick=${open}>${label}<span class="sr">. ${hint}</span></button>` : label}</th><td class="num">${money(amount)}</td></tr>`)}</tbody></table>`;
+  <tr key=${label} class=${i === rows.length - 1 ? 'total' : ''}><th scope="row"><i class=${key} aria-hidden="true" />${open ? html`<button type="button" class="line-link" onClick=${open}>${label}<span class="sr">. ${hint}</span></button>` : label}</th><td class="num">${money(amount)}</td></tr>`)}</tbody></table>`;
 
 export const Section = ({ title, action, children, class: name = '' }) => html`
   <section class=${name}>
@@ -119,7 +130,7 @@ export function Sheet({ title, onClose, children }) {
 // A field is { name, label, kind, hint, required, missing, check, warn, show, options, rules, max, latest, noSpaces }.
 // kind: text (default), money, number, date, select, choice, checkbox, email, password.
 // check(value, values) says what is wrong, or '' when valid. warn(value, values) points something out
-// without stopping the save. show(values) hides fields that don't apply.
+// without stopping the save. ask(value) asks the server the same way, once typing pauses, and gives what is wrong or ''. show(values) hides fields that don't apply.
 
 /** What is wrong with one field right now, or ''. */
 export function problemWith(field, values) {
@@ -198,17 +209,14 @@ export function Field({ field, value, values, error, warning, onChange, onLeave 
 }
 
 /**
- * Checks fields while the person types. A field is first judged half a second after they
- * pause, or when they leave it. From then on, its message updates with every key.
+ * Checks fields on every key, so a mistake shows while the person is still typing.
  */
 export function useLiveCheck() {
   const [touched, setTouched] = useState({});
-  const timers = useRef({});
-  useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
   const touch = (...names) => setTouched((old) => (names.every((name) => old[name]) ? old : { ...old, ...Object.fromEntries(names.map((name) => [name, true])) }));
   return {
     touched, touch,
-    typing: (name) => { clearTimeout(timers.current[name]); timers.current[name] = setTimeout(() => touch(name), 500); },
+    typing: (name) => touch(name),
   };
 }
 
@@ -235,7 +243,7 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
   const shown = fields.filter((field) => !field.show || field.show(values));
   const errorFor = (field) => refused[field.name] || (live.touched[field.name] ? problemWith(field, values) : '');
 
-  // A warning waits for a pause in typing, but shows at once for amounts that were already filled in.
+  // Warnings show while typing, and at once for amounts that were already filled in.
   const warningFor = (field) => (field.warn && (live.touched[field.name] || values[field.name] === begin[field.name]) ? field.warn(values[field.name], values) : '');
 
   const focusFirst = () => requestAnimationFrame(() => form.current?.querySelector('[aria-invalid="true"]')?.focus());
@@ -263,7 +271,18 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
     }));
     attempt(() => onSubmit(ready));
   };
+  const asked = useRef({}); // the latest value sent to the server for each field that asks
+  const ask = (field, value) => {
+    clearTimeout(asked.current.timer);
+    asked.current.value = value;
+    if (problemWith(field, { ...values, [field.name]: value })) return;
+    asked.current.timer = setTimeout(async () => {
+      const message = await field.ask(value).catch(() => ''); // saving checks it again
+      if (message && form.current && asked.current.value === value) setRefused((old) => ({ ...old, [field.name]: message }));
+    }, 350);
+  };
   const change = (field) => (value) => {
+    if (field.ask) ask(field, value);
     setValues((old) => ({ ...old, [field.name]: value }));
     setRefused((old) => ({ ...old, [field.name]: '' }));
     setFailure('');

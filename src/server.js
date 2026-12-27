@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { openAccounts } from './accounts.js';
 import { createApp } from './app.js';
 import { todayIn } from './dates.js';
+import { createFirebase } from './firebase.js';
 
 const { env } = process;
 const online = Boolean(env.RAILWAY_ENVIRONMENT_ID); // Railway sets this itself
@@ -24,7 +25,10 @@ if (inviteOnly && !env.SIGNUP_CODE) {
   console.error('INVITE_ONLY is on, so set SIGNUP_CODE to the code people should type.');
   process.exit(1);
 }
-const server = createApp({ accounts, online, inviteCode: inviteOnly ? env.SIGNUP_CODE : '' });
+// Google sign-in and reset emails switch on when both are set. Neither is a secret: Firebase puts them in every web page.
+const firebase = env.FIREBASE_API_KEY && env.FIREBASE_PROJECT_ID
+  ? createFirebase({ apiKey: env.FIREBASE_API_KEY.trim(), projectId: env.FIREBASE_PROJECT_ID.trim() }) : null;
+const server = createApp({ accounts, online, inviteCode: inviteOnly ? env.SIGNUP_CODE : '', firebase });
 
 server.on('error', (error) => {
   if (error.code !== 'EADDRINUSE') throw error;

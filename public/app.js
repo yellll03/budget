@@ -1,10 +1,10 @@
 // The app frame: loads the records, moves between pages, saves changes and offers undo.
 import { html, useCallback, useEffect, useMemo, useRef, useState } from './react.js';
-import { Icon, api, openSheet } from './ui.js';
+import { Guard, Icon, api, openSheet } from './ui.js';
 import { Mark, Wordmark } from './brand.js';
-import { AccountSheet, Entry, Welcome } from './account.js';
+import { AccountSheet, Entry, Welcome, resetCode } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
-import { Accounts } from './accounts-page.js';
+import { Accounts, canTransfer } from './accounts-page.js';
 import { Calendar } from './calendar.js';
 import { JarPage } from './jar.js';
 import { OpenSheet } from './sheets.js';
@@ -24,6 +24,21 @@ const menuIsSlim = () => saved(MENU, 'slim');
 
 const Loading = () => html`<p role="status">Loading your records</p>`;
 
+/** The menu on phones. It opens from the side and closes once a page is chosen. */
+function PhoneMenu({ children, onClose }) {
+  const ref = useRef();
+  useEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    dialog.showModal();
+    window.addEventListener('hashchange', onClose);
+    return () => { window.removeEventListener('hashchange', onClose); dialog.close(); opener?.focus?.({ preventScroll: true }); };
+  }, []);
+  // Choosing the page that is already open, or the space beside the menu, closes it too.
+  return html`<dialog ref=${ref} class="phone-menu" aria-label="Menu" onCancel=${(e) => { e.preventDefault(); onClose(); }} onClick=${(e) => { if (e.target === ref.current || e.target.closest('a')) onClose(); }}>
+    <div><div class="phone-menu-head"><${Wordmark} height="24" /><button type="button" class="icon-button" aria-label="Close menu" onClick=${onClose}><${Icon} name="close" /></button></div>${children}</div></dialog>`;
+}
+
 function App() {
   const [session, setSession] = useState(null);
   const [state, setState] = useState(null);
@@ -36,6 +51,7 @@ function App() {
   const [accountSheet, setAccountSheet] = useState(null);
   const [toast, setToast] = useState(null);
   const [chat, setChat] = useState([]);
+  const [menu, setMenu] = useState(false);
   const [slim, setSlim] = useState(menuIsSlim);
   const [covered, setCovered] = useState(() => saved(HIDE, 'yes'));
   const [shown, setShown] = useState('cycle'); // which transactions the Budget page lists
@@ -100,7 +116,7 @@ function App() {
   function leave(ended) {
     setNotice(ended ? 'Your session has expired. Please sign in again.' : '');
     setSession((old) => ({ ...old, username: null }));
-    setState(null); setSheet(null); setAccountSheet(null); setToast(null); setChat([]); setShown('cycle');
+    setState(null); setSheet(null); setAccountSheet(null); setMenu(false); setToast(null); setChat([]); setShown('cycle');
   }
   const say = (text, undo) => setToast({ text, undo, id: Date.now() });
   const act = async (message, method, path, body) => {
@@ -137,7 +153,7 @@ function App() {
     return html`<div class="center"><${Wordmark} height="30" /><p>${failure}</p><button type="button" class="primary" onClick=${load}>Try Again</button></div>`;
   }
   if (!session) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
-  if (!session.username) return html`<${Entry} inviteOnly=${session.invite_only} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
+  if (!session.username || (session.firebase && resetCode())) return html`<${Entry} inviteOnly=${session.invite_only} firebase=${session.firebase} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
   if (!state) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
 
   const app = {
@@ -174,7 +190,7 @@ function App() {
     budget: html`${extra && html`<button type="button" class=${extra[2] ? 'with-icon' : ''} onClick=${() => app.open(extra[1])}>${extra[2] && html`<${Icon} name=${extra[2]} size="18" />`}${extra[0]}</button>`}
       <button type="button" class="add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`,
     accounts: view.accounts.length > 0 && html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
-      ${view.accounts.length > 1 && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
+      ${canTransfer(view) && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
       <button type="button" class="primary with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
     assistant: chat.length > 0 && html`<button type="button" onClick=${() => setChat([])}>New Chat</button>`,
   }[page];
@@ -185,9 +201,9 @@ function App() {
   return html`<div class=${slim ? 'frame slim' : 'frame'}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
     <header class="side">
+      <button type="button" class="icon-button burger" aria-label="Menu" aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="burger" /></button>
       <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" /><${Mark} size="34" /></a>
       <nav aria-label="Main">${links}</nav>
-      <a class="talk-link" href="#assistant" aria-label="Assistant" aria-current=${page === 'assistant' ? 'page' : undefined}><${Icon} name="assistant" /></a>
       <button type="button" class="collapse" aria-expanded=${!slim} onClick=${collapse}><${Icon} name="menu" /><span>${slim ? 'Expand menu' : 'Collapse menu'}</span></button>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
     </header>
@@ -196,14 +212,16 @@ function App() {
         <div class="head-inner">
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>
           ${state.settings.sample === 1 && page === 'home' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
-          ${['home', 'budget', 'accounts', 'goals', 'jar'].includes(page) && html`<button type="button" class="icon-button cover" aria-label=${covered ? 'Show amounts' : 'Hide amounts'} title=${covered ? 'Show amounts' : 'Hide amounts'} onClick=${toggleAmounts}><${Icon} name=${covered ? 'eye-off' : 'eye'} size="20" /></button>`}
+          <button type="button" class="icon-button cover" aria-label=${covered ? 'Show amounts' : 'Hide amounts'} title=${covered ? 'Show amounts' : 'Hide amounts'} onClick=${toggleAmounts}><${Icon} name=${covered ? 'eye-off' : 'eye'} size="20" /></button>
           ${actions && html`<div class="buttons">${actions}</div>`}
         </div>
       </div>
       <div class="content">
-        <${Page} app=${app} />
+        <${Guard} key=${page}><${Page} app=${app} /><//>
       </div>
     </main>
+    ${menu && html`<${PhoneMenu} onClose=${() => setMenu(false)}><nav aria-label="All pages">${links}</nav>
+      <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a><//>`}
     <nav class="dock" aria-label="Main">${dock.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${dock.slice(2)}</nav>
     <${OpenSheet} app=${app} />
     ${accountSheet && html`<${AccountSheet} app=${app} name=${accountSheet} close=${() => setAccountSheet(null)} />`}

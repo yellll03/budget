@@ -217,6 +217,12 @@ export function CheckBalance({ app, id }) {
           : missed(v) ? (change < 0 ? 'You may have missed an expense or a fee.' : 'You may have missed income or interest.') : 'This matches entries you recorded without an account.'}</p></div>`; }}<//>`;
 }
 
+/** A transfer needs somewhere to take money from and somewhere else to put it. */
+export const canTransfer = (view) => {
+  const sources = view.accounts.filter((a) => !isCredit(a)).length;
+  return sources > 1 || (sources === 1 && view.accounts.some((a) => isCredit(a) && a.owed > 0));
+};
+
 export function Transfer({ app, from: chosenFrom, to: chosenTo }) {
   const { state, view } = app;
   const by = (id) => view.accounts.find((a) => a.id === Number(id));
@@ -226,6 +232,10 @@ export function Transfer({ app, from: chosenFrom, to: chosenTo }) {
   const paying = by(chosenTo);
   const from = by(chosenFrom) ?? sources.filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance).find((a) => a.id !== chosenTo) ?? sources[0];
   const to = paying ?? places.find((a) => a.id !== from.id && a.use === 'savings') ?? places.find((a) => a.id !== from.id);
+  if (!from || !to) {
+    return html`<p>${paying ? `Add the account you pay ${paying.name} from first, such as your bank or e-wallet.` : 'Add another account first, so there is somewhere to move money to.'}</p>
+      <div class="buttons"><button type="button" class="primary" onClick=${() => app.open('account')}>Add Account</button></div>`;
+  }
   const optionsOf = (list) => list.map((a) => [a.id, isCredit(a) ? `${a.name}, ${money(a.owed)} owed` : described(a)]);
   return html`<${Form} submit=${paying ? 'Record Payment' : 'Record Transfer'} initial=${{ from_id: from.id, to_id: to.id, amount: paying ? paying.owed : undefined, date: state.today }}
     fields=${[

@@ -55,7 +55,8 @@ export function openAccounts(dataDir, today) {
       id            INTEGER PRIMARY KEY AUTOINCREMENT, -- never reuses the id of a deleted account
       username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
       password_hash TEXT NOT NULL,
-      email         TEXT -- empty only for accounts made before version 3
+      email         TEXT, -- empty only for accounts made before version 3
+      google_id     TEXT  -- set once someone has signed in with Google
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
@@ -64,9 +65,10 @@ export function openAccounts(dataDir, today) {
     );
   `);
   // Version 2 had no email column. Add it without touching the accounts already there.
-  if (!db.prepare('PRAGMA table_info(users)').all().some((column) => column.name === 'email')) {
-    db.exec('ALTER TABLE users ADD COLUMN email TEXT');
-  }
+  const columns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
+  if (!columns.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+  if (!columns.includes('google_id')) db.exec('ALTER TABLE users ADD COLUMN google_id TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_id)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email COLLATE NOCASE)');
 
   const get = (sql, ...args) => db.prepare(sql).get(...args);
@@ -105,7 +107,7 @@ export function openAccounts(dataDir, today) {
   }
 
   const userForToken = (token) => token ? get(
-    `SELECT u.id, u.username, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.username, u.email, u.google_id FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash(token), Date.now()) : undefined;
 
   const signOut = (token) => { if (token) run('DELETE FROM sessions WHERE token_hash = ?', tokenHash(token)); };
@@ -147,6 +149,57 @@ export function openAccounts(dataDir, today) {
     if (first && existsSync(oldFile)) renameSync(oldFile, budgetFile(id));
     budgetFor(id); // creates this person's own budget file straight away
     return startSession(id);
+  }
+
+  const usernameTaken = (username) => Boolean(get('SELECT 1 FROM users WHERE username = ?', typed(username).trim()));
+
+  /** A free username made from an email address. The person can still sign in with the email. */
+  function usernameFrom(email) {
+    const base = email.split('@')[0].replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24).padEnd(3, '0');
+    let name = base;
+    for (let i = 2; usernameTaken(name); i++) name = `${base}${i}`;
+    return name;
+  }
+
+  /**
+   * Signs in someone Google has vouched for. An account that already uses the address asks for its
+   * password once before the two are joined: Montra never checked that address, so whoever made the
+   * account might not be the person who owns it.
+   */
+  async function signInWithGoogle({ uid, email, name }, { password, mayCreate = true }) {
+    const known = get('SELECT id FROM users WHERE google_id = ?', uid);
+    if (known) return startSession(known.id);
+    const user = get('SELECT * FROM users WHERE email = ? COLLATE NOCASE', email);
+    if (user) {
+      if (password === undefined) refuse({ password: `${email} already has a Montra account. Enter its password once to connect Google.` }, 409);
+      if (!(await passwordMatches(typed(password), user.password_hash))) refuse({ password: password ? 'Incorrect password.' : 'Password is required.' }, 403);
+      run('UPDATE users SET google_id = ? WHERE id = ?', uid, user.id);
+      return startSession(user.id);
+    }
+    if (!mayCreate) throw new InputError('Create your account with an invite code first. You can connect Google after that.', 403);
+    const passwordHash = await hashPassword(randomBytes(32).toString('base64url')); // nobody knows it; Forgot Password sets a real one
+    const again = get('SELECT id FROM users WHERE google_id = ? OR email = ? COLLATE NOCASE', uid, email);
+    if (again) throw new InputError('Google sign-in did not finish. Try again.', 409);
+    const id = Number(run('INSERT INTO users (username, email, password_hash, google_id) VALUES (?, ?, ?, ?)', usernameFrom(email), email, passwordHash, uid).lastInsertRowid);
+    const budget = budgetFor(id);
+    if (name.trim()) budget.saveSettings({ display_name: name.trim().slice(0, 40) });
+    return startSession(id);
+  }
+
+  const hasEmail = (email) => emailTaken(typed(email, 300).trim());
+
+  /** Checks a new password for the owner of a reset link, before the link is used up. */
+  function checkReset(email, password) {
+    const user = get('SELECT username, email FROM users WHERE email = ? COLLATE NOCASE', email);
+    if (!user) throw new InputError('No Montra account uses this email address any more.', 404);
+    refuse({ password: passwordProblem(typeof password === 'string' ? password : '', user) });
+  }
+  async function resetPassword(email, password) {
+    const passwordHash = await hashPassword(password);
+    const user = get('SELECT id FROM users WHERE email = ? COLLATE NOCASE', email);
+    if (!user) throw new InputError('No Montra account uses this email address any more.', 404);
+    run('UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, user.id);
+    run('DELETE FROM sessions WHERE user_id = ?', user.id);
   }
 
   /** Usernames cannot contain @, so a login with one in it must be an email. */
@@ -202,5 +255,5 @@ export function openAccounts(dataDir, today) {
     db.close();
   }
 
-  return { budgetFor, userForToken, checkSignUp, createAccount, signIn, signOut, changeEmail, changePassword, deleteAccount, close };
+  return { budgetFor, userForToken, usernameTaken, hasEmail, checkSignUp, createAccount, signIn, signInWithGoogle, checkReset, resetPassword, signOut, changeEmail, changePassword, deleteAccount, close };
 }

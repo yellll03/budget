@@ -1,6 +1,6 @@
 // Every form that opens over a page: adding, editing and paying.
 import { html, useState } from './react.js';
-import { Badge, Facts, Form, Icon, Sheet, Statement } from './ui.js';
+import { Badge, Facts, Form, Guard, Icon, Sheet, Statement } from './ui.js';
 import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
@@ -284,5 +284,5 @@ export function OpenSheet({ app }) {
   if (!app.sheet) return null;
   const [name, props = {}] = app.sheet;
   const [title, Content] = SHEETS[name];
-  return html`<${Sheet} key=${name} title=${title(props, app)} onClose=${app.close}><${Content} app=${app} ...${props} /><//>`;
+  return html`<${Sheet} key=${name} title=${title(props, app)} onClose=${app.close}><${Guard}><${Content} app=${app} ...${props} /><//><//>`;
 }

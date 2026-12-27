@@ -129,7 +129,12 @@ export function jarView(state) {
   const step = goal.jar_every === 'week' ? -7 : -1;
   let streak = 0;
   for (let at = turns.has(now) ? now : addDays(now, step); turns.has(at); at = addDays(at, step)) streak += 1;
-  return { ...goal, drops, count: coins.length, saved: savedIn(state, goal.id), done: turns.has(now), streak };
+  // Taking money out takes coins out too, newest first. A coin that is only partly used stays.
+  const saved = savedIn(state, goal.id);
+  const inside = [...coins].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  let count = 0;
+  for (let left = saved; left > 0 && count < inside.length; count++) left -= inside[count].amount;
+  return { ...goal, drops, count, dropped: coins.length, saved, done: turns.has(now), streak };
 }
 
 /** What the jar could hold on a later date if no turn is missed, this one included when it is still open. */

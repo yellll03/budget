@@ -39,6 +39,7 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `src/server.js` | Starts the app |
 | `src/app.js` | Matches each web address to an action |
 | `src/accounts.js` | Accounts, passwords and sign-in sessions |
+| `src/firebase.js` | Checks Google sign-ins and sends reset emails |
 | `src/limiter.js` | Slows down password guessing |
 | `src/budget.js` | Checks and saves changes, and undo |
 | `src/db.js` | The database tables, and the upgrades from earlier versions |
@@ -81,7 +82,17 @@ Accounts (username, email and scrambled password) are in `data/accounts.db`, and
 
 The first time Montra opens a file from version 3 or older, it saves an untouched copy beside it ending in `.before-montra`. Files from before accounts get one ending in `.before-accounts`, and files from before credit cards get `.before-cards`.
 
-Passwords are stored as salted scrypt hashes, never as text. The app does not send email yet, so it cannot confirm an address or reset a forgotten password. Whoever runs the server can open the budget files, so tell the people you invite.
+Passwords are stored as salted scrypt hashes, never as text. Reset emails and Google sign-in need Firebase (see below); without it, a forgotten password cannot be reset. Whoever runs the server can open the budget files, so tell the people you invite.
+
+## Google sign-in and Forgot Password
+
+Accounts and records stay in Montra. Firebase only confirms who someone is with Google and sends the reset email. In the [Firebase console](https://console.firebase.google.com):
+
+1. Create a project, then add a web app to it. Copy its `apiKey` and `projectId`.
+2. Under **Authentication, Sign-in method**, turn on **Google** and **Email/Password**.
+3. Under **Authentication, Settings, Authorized domains**, add the domain Montra runs on.
+4. Under **Authentication, Templates, Password reset**, customize the action URL to the address of Montra, such as `https://your-app.up.railway.app/`. Without this step the link opens a Firebase page that cannot change a Montra password.
+5. Set `FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` on the server.
 
 ## Settings
 
@@ -90,7 +101,8 @@ Set these environment variables if you need them:
 - `PORT`: use a port other than 3000
 - `DATA_DIR`: keep the data somewhere else
 - `INVITE_ONLY`: set to `true` to ask for an invite code at sign-up (off by default)
+- `FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID`: turn on Google sign-in and password reset emails
 - `SIGNUP_CODE`: the invite code, used only when `INVITE_ONLY` is `true`
 - `TIME_ZONE`: decides when a new day starts (default `Asia/Manila`)
 
-Icons are from Phosphor (MIT License). The Commissioner font is included under the SIL Open Font License (`public/fonts/OFL.txt`). React and htm are in `public/vendor/`.
+Icons are from Phosphor (MIT License). The Commissioner font is included under the SIL Open Font License (`public/fonts/OFL.txt`). React, htm and the Firebase web SDK (Apache License 2.0) are in `public/vendor/`.

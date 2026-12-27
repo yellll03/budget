@@ -499,6 +499,20 @@ describe('accounts and net savings', () => {
     await api('POST', `/api/goals/${v.jar.id}/moves`, { direction: 'out', amount: P(20) });
     assert.equal((await api('POST', '/api/jar/take-back', { date: today })).status, 409);
   });
+  it('takes coins out of the jar with the money', async () => {
+    await earn(P(1000));
+    await api('PUT', '/api/jar', { amount: P(50), every: 'day' });
+    for (const date of ['2026-01-12', '2026-01-13', today]) await api('POST', '/api/jar/drop', { date });
+    const { jar } = await view();
+    const out = (amount) => api('POST', `/api/goals/${jar.id}/moves`, { direction: 'out', amount });
+    assert.deepEqual([jar.count, jar.dropped], [3, 3]);
+    await out(P(70)); // one whole coin and part of another
+    assert.deepEqual([(await view()).jar.saved, (await view()).jar.count], [P(80), 2]);
+    await out(P(80));
+    assert.deepEqual([(await view()).jar.saved, (await view()).jar.count, (await view()).cash], [0, 0, P(1000)]);
+    await api('POST', '/api/jar/drop', { date: today });
+    assert.equal((await view()).jar.count, 1);
+  });
   it('counts a weekly jar by the week', async () => {
     await earn(P(1000));
     await api('PUT', '/api/jar', { amount: P(100), every: 'week' });

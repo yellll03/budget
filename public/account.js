@@ -22,18 +22,102 @@ const confirm = (of) => ({
   check: (value, values) => (value === values[of] ? '' : 'Passwords do not match.'),
 });
 
+/** Google's sign-in window. Loaded ahead of time, because browsers only allow a window right after a click. */
+let google = null;
+function loadGoogle({ apiKey, projectId }) {
+  google ??= Promise.all([import('./vendor/firebase-app.js'), import('./vendor/firebase-auth.js')]).then(([{ initializeApp }, sdk]) => {
+    const auth = sdk.initializeAuth(initializeApp({ apiKey, projectId, authDomain: `${projectId}.firebaseapp.com` }),
+      { persistence: sdk.inMemoryPersistence, popupRedirectResolver: sdk.browserPopupRedirectResolver });
+    const provider = new sdk.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    return async () => {
+      const { user } = await sdk.signInWithPopup(auth, provider);
+      const token = await user.getIdToken();
+      sdk.signOut(auth); // Montra keeps its own session
+      return token;
+    };
+  }).catch((error) => { google = null; throw error; });
+  return google;
+}
+const googleProblem = (error) => ({
+  'auth/popup-closed-by-user': '', 'auth/cancelled-popup-request': '',
+  'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.',
+  'auth/network-request-failed': 'Google can’t be reached. Check your connection, then try again.',
+  'auth/unauthorized-domain': 'Google sign-in is not set up for this address yet.',
+  'auth/operation-not-allowed': 'Google sign-in is not turned on yet.',
+}[error.code] ?? (error.code ? 'Google sign-in did not finish. Try again.' : error.message));
+
+function GoogleButton({ firebase, onEnter, onConnect }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  useEffect(() => { loadGoogle(firebase).catch(() => {}); }, []);
+  const start = async () => {
+    setBusy(true); setFailure('');
+    let token;
+    try {
+      token = await (await loadGoogle(firebase))();
+      await api('POST', 'google', { token });
+      await onEnter();
+    } catch (error) {
+      if (error.status === 409 && error.fields?.password) { onConnect({ token, message: error.fields.password }); return; }
+      setFailure(googleProblem(error)); setBusy(false);
+    }
+  };
+  return html`<div class="google"><button type="button" disabled=${busy} onClick=${start}>${busy ? 'Waiting for Google…' : 'Continue With Google'}</button>
+    ${failure && html`<p class="error" role="alert"><${Icon} name="alert" size="16" /><span>${failure}</span></p>`}<p class="or" aria-hidden="true"><span>or</span></p></div>`;
+}
+
+/** The code in a password reset link, such as /?mode=resetPassword&oobCode=abc */
+export const resetCode = () => { const query = new URLSearchParams(window.location.search); return query.get('mode') === 'resetPassword' ? query.get('oobCode') : null; };
+
+function Reset({ code, onDone, onAgain }) {
+  const [link, setLink] = useState({});
+  useEffect(() => { api('POST', 'reset/check', { code }).then(({ email: address }) => setLink({ email: address }), (error) => setLink({ failure: error.message })); }, []);
+  if (link.failure) return html`<p class="notice" role="alert">${link.failure}</p><button type="button" class="primary" onClick=${onAgain}>Send a New Link</button>`;
+  if (!link.email) return html`<p role="status">Checking your link…</p>`;
+  return html`<p class="lead">For ${link.email}</p><${Form} submit="Save Password" busy="Saving…"
+    fields=${[fresh('password', 'New Password', () => ({ email: link.email })), confirm('password')]}
+    onSubmit=${async (v) => { await api('POST', 'reset', { code, password: v.password }); onDone(); }} />`;
+}
+
+const usernameFree = async (value) => ((await api('POST', 'username', { username: value })).taken ? 'This username is already taken.' : '');
+
 const Frame = ({ title, children }) => html`<div class="entry">
-  <div class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p>
-    <div class="entry-example"><h2>No choosing between living today and saving for tomorrow.</h2><p class="entry-line">Pay the bills, buy the treat, keep the savings. That’s our Montra.</p><${Statement} rows=${EXAMPLE} /><p>Example amounts</p></div></div>
+  <aside class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p>
+    <div class="entry-example"><h2>No choosing between living today and saving for tomorrow.</h2><p class="entry-line">Pay the bills, buy the treat, keep the savings. That’s our Montra.</p><${Statement} rows=${EXAMPLE} /><p>Example amounts</p></div></aside>
   <main class="entry-form"><h1>${title}</h1>${children}</main></div>`;
 
-export function Entry({ onEnter, inviteOnly, notice }) {
-  const [mode, setMode] = useState('sign-in');
+export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
+  const [code] = useState(resetCode);
+  const [mode, setMode] = useState(code && firebase ? 'reset' : 'sign-in');
+  const [notice, setNotice] = useState(message);
+  const [sent, setSent] = useState('');
+  const [connect, setConnect] = useState(null);
   const [typed, setTyped] = useState('');
   const swap = (next) => { setTyped(document.querySelector('.entry-form form input')?.value.trim() ?? ''); setMode(next); };
   const heading = useRef(true);
   useEffect(() => { if (heading.current) heading.current = false; else document.querySelector('.entry-form input')?.focus(); }, [mode]);
 
+  const leaveLink = (next) => { window.history.replaceState(null, '', window.location.pathname); setMode(next); };
+  const withGoogle = firebase && html`<${GoogleButton} firebase=${firebase} onEnter=${onEnter} onConnect=${(details) => { setConnect(details); setMode('connect'); }} />`;
+
+  if (mode === 'reset') {
+    return html`<${Frame} title="New Password"><${Reset} code=${code} onAgain=${() => leaveLink('recover')}
+      onDone=${() => { setNotice('Your password was changed. Sign in with the new one.'); leaveLink('sign-in'); }} /><//>`;
+  }
+  if (mode === 'connect') {
+    return html`<${Frame} title="Connect Google"><p>${connect.message}</p>
+      <${Form} submit="Connect and Sign In" busy="Connecting…" fields=${[current('Montra Password')]} onSubmit=${async (v) => { await api('POST', 'google', { token: connect.token, password: v.password }); await onEnter(); }} />
+      <p><button type="button" class="link" onClick=${() => setMode('recover')}>Forgot Password?</button></p>
+      <p class="swap"><button type="button" class="link" onClick=${() => setMode('sign-in')}>Back to Sign In</button></p><//>`;
+  }
+  if (mode === 'recover' && firebase) {
+    return html`<${Frame} title="Forgot Password">
+      ${sent ? html`<p class="notice" role="status">If ${sent} has a Montra account, a link to set a new password is on its way. Check your spam folder too.</p>`
+        : html`<p>Enter the email address of your account and we will send you a link to set a new password.</p>
+          <${Form} submit="Send Link" busy="Sending…" initial=${{ email: typed.includes('@') ? typed : '' }} fields=${[email]} onSubmit=${async (v) => { await api('POST', 'forgot', v); setSent(v.email); }} />`}
+      <p class="swap"><button type="button" class="link" onClick=${() => { setSent(''); setMode('sign-in'); }}>Back to Sign In</button></p><//>`;
+  }
   if (mode === 'recover') {
     return html`<${Frame} title="Forgot Password">
       <p>Montra can’t send password reset emails yet, so there’s no way to reset it from here.</p>
@@ -43,6 +127,7 @@ export function Entry({ onEnter, inviteOnly, notice }) {
   if (mode === 'sign-in') {
     return html`<${Frame} title="Sign In">
       ${notice && html`<p class="notice" role="status">${notice}</p>`}
+      ${withGoogle}
       <${Form} key="in" submit="Sign In" busy="Signing in…" initial=${{ login: typed }}
         fields=${[
           { name: 'login', label: 'Username or Email Address', required: true, noSpaces: true, autocomplete: 'username', max: 254 },
@@ -53,9 +138,10 @@ export function Entry({ onEnter, inviteOnly, notice }) {
       <p class="swap">Don’t have an account? <button type="button" class="link" onClick=${() => swap('create')}>Create Account</button></p><//>`;
   }
   return html`<${Frame} title="Create Account">
+    ${!inviteOnly && withGoogle}
     <${Form} key="up" submit="Create Account" busy="Creating account…" initial=${typed.includes('@') ? { email: typed } : { username: typed }}
       fields=${[email,
-        { name: 'username', label: 'Username', required: true, noSpaces: true, autocomplete: 'username', check: usernameProblem, max: 30 },
+        { name: 'username', label: 'Username', required: true, noSpaces: true, autocomplete: 'username', check: usernameProblem, ask: usernameFree, max: 30 },
         fresh('password', 'Password', (v) => v),
         confirm('password'),
         ...(inviteOnly ? [{ name: 'code', label: 'Invite Code', required: true }] : [])]}
@@ -195,5 +281,6 @@ export function AccountSheet({ app, name, close }) {
     delete: ['Delete Account', { submit: 'Delete Account', danger: true, busy: 'Deleting…', secondary: html`<button type="button" class="link" onClick=${close}>Keep My Account</button>`, fields: [current('Password')], children: html`<p>This permanently removes your account and all your records. It can’t be undone.</p>`, onSubmit: async (v) => { await api('DELETE', 'account', v); close(); await app.refreshSession(); } }],
   };
   const [title, props] = forms[name];
-  return html`<${Sheet} title=${title} onClose=${close}><${Form} ...${props} /><//>`;
+  return html`<${Sheet} title=${title} onClose=${close}><${Form} ...${props} />
+    ${session.google && ['email', 'password', 'delete'].includes(name) && html`<p class="hint">Never set a password? Sign out, then use Forgot Password on the sign-in page to make one.</p>`}<//>`;
 }

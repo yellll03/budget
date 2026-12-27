@@ -26,14 +26,14 @@ const place = (i) => {
 const MOST = 27; // the jar looks full from here on
 
 /** The jar itself. When there is one more coin than before, it falls in. */
-function JarPicture({ count }) {
-  const before = useRef(count);
-  const falling = count > before.current;
-  useEffect(() => { before.current = count; }, [count]);
+function JarPicture({ count, dropped = count }) {
+  const before = useRef(dropped);
+  const falling = dropped > before.current;
+  useEffect(() => { before.current = dropped; }, [dropped]);
   const shown = Math.min(count, MOST);
   return html`<svg class="jar-picture" viewBox="0 0 200 240" role="img" aria-label=${`A jar with ${count} ${count === 1 ? 'coin' : 'coins'}`}>
     <path d="M44 44H156V52C156 60 178 66 178 86V204a24 24 0 0 1-24 24H46a24 24 0 0 1-24-24V86C22 66 44 60 44 52Z" fill="#fffdf8" stroke="#c9bdb3" stroke-width="3" />
-    ${Array.from({ length: shown }, (_, i) => { const [x, y, turn] = place(i); return html`<g key=${`${i}-${i === shown - 1 ? count : ''}`} class=${falling && i === shown - 1 ? 'coin falls' : 'coin'}><g transform=${`translate(${x} ${y}) rotate(${turn}) scale(.25)`}><circle r="62" fill="#b9780c" /><${Coin} /></g></g>`; })}
+    ${Array.from({ length: shown }, (_, i) => { const [x, y, turn] = place(i); return html`<g key=${`${i}-${i === shown - 1 ? dropped : ''}`} class=${falling && i === shown - 1 ? 'coin falls' : 'coin'}><g transform=${`translate(${x} ${y}) rotate(${turn}) scale(.25)`}><circle r="62" fill="#b9780c" /><${Coin} /></g></g>`; })}
     <path d="M36 92V196" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".75" fill="none" />
     <path d="M38 28H162a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H38a6 6 0 0 1-6-6V34a6 6 0 0 1 6-6Z" fill="var(--brand)" /><rect x="78" y="28" width="44" height="7" rx="3.500" fill="var(--brand-deep)" /></svg>`;
 }
@@ -59,6 +59,7 @@ function JarCalendar({ app, jar }) {
   const last = addDays(addMonths(`${month}-01`, 1), -1);
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const inMonth = [...jar.drops].filter(([date]) => date.startsWith(month)).reduce((n, [, amount]) => n + amount, 0);
+  const takenOut = -state.moves.filter((m) => m.goal_id === jar.id && m.amount < 0 && m.date.startsWith(month)).reduce((n, m) => n + m.amount, 0);
   const planned = (date) => date > today && (jar.jar_every === 'day' || date === startOfWeek(date, settings.week_start));
   const title = shortDate(`${month}-01`, true);
   return html`<section class="jar-calendar" aria-labelledby="jar-month">
@@ -66,7 +67,8 @@ function JarCalendar({ app, jar }) {
       ${month !== today.slice(0, 7) && html`<button type="button" class="small" onClick=${() => setMonth(today.slice(0, 7))}>Today</button>`}
       <button type="button" class="icon-button" aria-label="Previous month" onClick=${() => move(-1)}><${Icon} name="back" size="18" /></button>
       <button type="button" class="icon-button" aria-label="Next month" onClick=${() => move(1)}><${Icon} name="next" size="18" /></button></div></div>
-    <p class="jar-line" aria-live="polite"><span>Saved this month <strong class="num">${money(inMonth)}</strong></span>
+    <p class="jar-line" aria-live="polite"><span>Dropped in this month <strong class="num">${money(inMonth)}</strong></span>
+      ${takenOut > 0 && html`<span>Taken out <strong class="num">${money(takenOut)}</strong></span>`}
       ${last >= today && html`<span>Possible in the jar by ${fullDate(last)} <strong class="num">${money(jarBy(state, jar, last).total)}</strong></span>`}</p>
     <div class="weekdays" aria-hidden="true">${names.map((_, i) => html`<span key=${i}>${names[(settings.week_start + i) % 7]}</span>`)}</div>
     <div class="jar-days">${monthGrid(month, settings.week_start).map((date) => {
@@ -94,7 +96,7 @@ export function JarPage({ app }) {
   const monthEnd = addDays(addMonths(`${state.today.slice(0, 7)}-01`, 1), -1);
   const drop = async () => { setBusy(true); await dropCoin(app, state.today, sources.some((a) => a.id === account) ? account : biggest(view)); setBusy(false); };
   return html`<div class="jar-page">
-    <div class="jar-top"><section class="jar-now"><${JarPicture} count=${jar.count} />
+    <div class="jar-top"><section class="jar-now"><${JarPicture} count=${jar.count} dropped=${jar.dropped} />
         <div><h2>In Your Jar</h2><p class="figure num" aria-live="polite">${money(jar.saved)}</p>
           <p class="lead">${money(jar.jar_amount)} ${everyDay(jar)}${jar.streak > 1 ? `, ${jar.streak} ${jar.jar_every === 'week' ? 'weeks' : 'days'} in a row` : ''}</p>
           <div class="buttons"><button type="button" class="add with-icon" disabled=${busy} onClick=${drop}><${Icon} name="plus" size="18" />Drop ${money(jar.jar_amount)}${jar.done ? ' More' : ''}</button></div>
