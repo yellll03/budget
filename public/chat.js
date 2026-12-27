@@ -32,11 +32,11 @@ function PurchaseCheck({ app, price, payments }) {
     ${result ? html`<${Facts} facts=${count === 1 ? [
         ['Total', money(result.total)], ['Safe to spend now', money(result.safe_before)], ['After buying', money(result.safe_after)], ['Left per day', money(result.per_day_after)],
       ] : [
-        ['Each month', money(result.first)], ['For', `${count} months`], ['Total you’ll pay', money(result.total)],
+        ['Monthly payment', money(result.first)], ['For', `${count} months`], ['Total payment', money(result.total)],
         ...(result.monthly_before != null ? [['Everyday money each month', `${money(result.monthly_before)} now, ${money(result.monthly_after)} with this`]] : []),
       ]} />
       ${!form.fees && count > 1 && html`<p class="hint">No fees included. Ask the seller, then add them above.</p>`}
-      ${count > 1 && html`<button type="button" class="small" onClick=${() => app.open('bill', { bill: { kind: 'installment', price: cost, fees: parseMoney(form.fees) || undefined, payments: count } })}>Add this plan</button>`}`
+      ${count > 1 && html`<button type="button" class="small" onClick=${() => app.open('bill', { bill: { kind: 'installment', price: cost, fees: parseMoney(form.fees) || undefined, payments: count } })}>Add Installment</button>`}`
       : html`<p class="hint">Enter a price and 1 to 60 payments.</p>`}
   </div>`;
 }
@@ -47,7 +47,7 @@ function Reply({ app, message, update }) {
     update({ busy: true, failure: '' });
     try {
       if (action.type === 'pay') await app.act(`${action.name} payment recorded`, 'POST', `bills/${action.id}/pay`, { amount: action.amount, date: action.date });
-      else await app.act(action.label === 'Add income' ? 'Income added' : 'Expense added', 'POST', 'transactions', action.draft);
+      else await app.act(action.label === 'Add Income' ? 'Income added' : 'Expense added', 'POST', 'transactions', action.draft);
       update({ busy: false, done: 'Recorded' });
     } catch (error) { update({ busy: false, failure: error.message }); }
   };
@@ -59,8 +59,8 @@ function Reply({ app, message, update }) {
     ${message.done ? html`<p class="done">${message.done}</p>` : action && html`<div class="buttons">
       ${saves ? html`
         ${!action.unsure && html`<button type="button" class="small primary" disabled=${message.busy} onClick=${confirm}>${action.label}</button>`}
-        ${action.type === 'transaction' && html`<button type="button" class="small" onClick=${() => { app.open('transaction', { draft: action.draft }); update({ done: 'Opened for editing' }); }}>${action.unsure ? 'Check and add' : 'Edit first'}</button>`}
-        <button type="button" class="link" onClick=${() => update({ done: 'Not recorded' })}>Don’t add</button>`
+        ${action.type === 'transaction' && html`<button type="button" class="small" onClick=${() => { app.open('transaction', { draft: action.draft }); update({ done: 'Opened for editing' }); }}>${action.unsure ? 'Review and Add' : 'Edit'}</button>`}
+        <button type="button" class="link" onClick=${() => update({ done: 'Dismissed' })}>Dismiss</button>`
       : html`<button type="button" class="small" onClick=${() => doAction(app, action)}>${action.label}</button>`}</div>`}
   </li>`;
 }
@@ -82,7 +82,7 @@ export function Chat({ app }) {
   };
   return html`<div class="chat">
     <div class="talk">
-      ${!chat.length && html`<div class="ideas"><h2>${ideas.length ? 'Worth a look' : 'Ask about your money'}</h2>
+      ${!chat.length && html`<div class="ideas"><h2>${ideas.length ? 'Suggestions' : 'Ask a Question'}</h2>
         ${ideas.length > 0 && html`<ul>${ideas.map((item) => html`<li key=${item.id}><button type="button" onClick=${() => add(item.title, fromSuggestion(item))}><span><small>${item.topic}</small><strong>${item.title}</strong></span><${Icon} name="next" size="18" /></button></li>`)}</ul>`}</div>`}
       <ol class="messages" aria-live="polite">${chat.map((m, i) => (m.from === 'you'
         ? html`<li class="you" key=${i}><span class="sr">You: </span>${m.text}</li>`
@@ -110,8 +110,8 @@ export function WhatICanUse({ app }) {
     setFailure('');
     try { await app.act('Preferences saved', 'PUT', 'settings', { preferences: { use: { ...preferences.use, [topic]: on } } }); } catch (error) { setFailure(error.message); }
   };
-  return html`<section><h2>What I can use</h2>
+  return html`<section><h2>Data Access</h2>
     ${topics.map(([topic, label]) => html`<label class="check" key=${topic}><input type="checkbox" checked=${allowed(app.state, topic)} onChange=${(e) => set(topic, e.target.checked)} /><span>${label}</span></label>`)}
     ${failure && html`<p class="error" role="alert">${failure}</p>`}
-    <button type="button" class="link" onClick=${() => app.open('lifestyle')}>Edit meals and commute</button></section>`;
+    <button type="button" class="link" onClick=${() => app.open('lifestyle')}>Edit lifestyle preferences</button></section>`;
 }

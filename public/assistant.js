@@ -48,16 +48,17 @@ function overPlan(state, view) {
   if (meals) body += ` Your meal plan already covers ${meals.toLowerCase()}, so keeping orders for other times would cost you the least comfort.`;
   if (move) body += ` You could add ${money(move)} from ${donor.name}, where you had room to spare.`;
   return {
-    id: 'over-plan', topic: food ? 'Food' : name, title: `${name} ran over last cycle`, body,
+    brief: `You spent ${money(over.before)} last cycle. This cycle’s budget is ${money(over.cycle_plan)}.`,
+    id: 'over-plan', topic: food ? 'Food' : name, title: `${name} went over budget last cycle`, body,
     facts: [
       ['Last cycle', `${money(over.before)} over ${count} ${count === 1 ? 'purchase' : 'purchases'}`],
       ['Average each', money(each)],
       [move ? `Plan with ${money(move)} added` : 'This cycle’s plan', `${money(over.cycle_plan + move)}, about ${Math.max(1, Math.round((over.cycle_plan + move) / each))} purchases`],
     ],
     action: move ? {
-      type: 'plans', label: 'Review this change',
+      type: 'plans', label: 'Review Changes',
       categories: [{ id: over.id, name, from: over.plan, plan: over.plan + move }, { id: donor.id, name: donor.name, from: donor.plan, plan: donor.plan - move }], goals: [],
-    } : { type: 'category', label: 'Edit this plan', id: over.id },
+    } : { type: 'category', label: 'Edit Budget', id: over.id },
   };
 }
 
@@ -72,9 +73,10 @@ function commute(state, view) {
   const p = allowed(state, 'lifestyle') ? state.settings.preferences : {};
   if (!p.commute_fare) {
     return {
+      brief: `They came to ${money(total)}.`,
       id: 'commute', topic: 'Transportation', title: `${rides.length} booked rides last cycle`,
       body: `They came to ${money(total)}. Tell me the fare and travel time of another way home, and I can compare them properly instead of guessing.`,
-      facts: [['Average ride', money(fare)]], action: { type: 'lifestyle', label: 'Add commute details' },
+      facts: [['Average ride', money(fare)]], action: { type: 'lifestyle', label: 'Add Details' },
     };
   }
   const late = Math.min(p.late_trips ?? Math.ceil(rides.length / 2), rides.length);
@@ -82,7 +84,8 @@ function commute(state, view) {
   const mixed = late * fare + other * p.commute_fare;
   const extra = (p.commute_minutes ?? 0) - (p.ride_minutes ?? 0);
   return {
-    id: 'commute', topic: 'Transportation', title: 'Keep the rides that matter most',
+    brief: `Mixing booked rides with your other option could free up ${money(total - mixed)}.`,
+    id: 'commute', topic: 'Transportation', title: 'Save on some trips home',
     body: `Booking a ride is worth it when it’s late or you’re tired. Keeping your ${late} late trips as rides and taking the ${p.commute_name || 'other option'} for the other ${other} would free up ${money(total - mixed)}${extra > 0 ? `, for about ${extra} more minutes on those trips` : ''}. If the rides are what make the week manageable, keeping them all is a fair choice too.`,
     facts: [
       [`All ${rides.length} by ride`, money(total)],
@@ -97,29 +100,32 @@ function lateGoal(state, view) {
   const goal = view.goals.find((g) => g.late && g.suggested);
   if (!goal) return null;
   return {
-    id: `goal-${goal.id}`, topic: 'Savings', title: `${goal.name} would finish after its date`,
+    brief: `Saving ${money(goal.suggested)} a month would keep it on schedule.`,
+    id: `goal-${goal.id}`, topic: 'Savings', title: `${goal.name} is behind schedule`,
     body: `At ${money(goal.plan)} a month you’d reach it in ${shortDate(goal.finish, true)}. You can move the date, or save ${money(goal.suggested)} a month to make it on time. Either is fine.`,
     facts: [['Still to save', money(goal.left)], ['To be on time', `${money(goal.suggested)} a month`]],
-    action: { type: 'goal', label: 'Adjust this goal', id: goal.id },
+    action: { type: 'goal', label: 'Edit Goal', id: goal.id },
   };
 }
 
 function shortfall(state, view) {
   if (view.safe >= 0) return null;
   return {
-    id: 'short', topic: 'Heads up', title: `Bills and savings need ${money(-view.safe)} more than you have`,
+    brief: `Bills and planned savings need ${money(-view.safe)} more than your balance.`,
+    id: 'short', topic: 'Alert', title: 'Your balance won’t cover everything planned',
     body: `This looks ahead to ${shortDate(view.until)}. Saving a little less this cycle or asking to move a due date are both reasonable ways to close the gap.`,
     facts: [['Cash now', money(view.cash)], ['Bills to pay', money(view.reserved)], ['Planned savings', money(view.to_save)]],
-    action: { type: 'go', label: 'See bills', to: 'budget', tab: 'bills' },
+    action: { type: 'go', label: 'View Bills', to: 'budget', tab: 'bills' },
   };
 }
 
 function noPlan(state, view) {
   if (view.everyday_plan > 0 || view.safe <= 0) return null;
   return {
-    id: 'plan', topic: 'Getting started', title: `${money(view.safe)} has no plan yet`,
+    brief: 'Give one or two categories a limit, such as food or transportation.',
+    id: 'plan', topic: 'Budget', title: 'Set your first category budget',
     body: 'Give one or two categories an amount, such as food or transport. You don’t need to plan every peso.',
-    facts: [], action: { type: 'go', label: 'Set a plan', to: 'budget', tab: 'plan' },
+    facts: [], action: { type: 'go', label: 'Set Budget', to: 'budget', tab: 'plan' },
   };
 }
 
@@ -137,7 +143,7 @@ export function savePlan(state, view, target) {
     id: 'save', topic: 'Savings',
     facts: [['You asked to save', money(target)], ['Already planned', money(planned)]],
   };
-  if (!goal) return { ...base, title: 'Pick what you’re saving for', body: 'Add a goal first, so the money has somewhere protected to go.', action: { type: 'new-goal', label: 'Add a goal' } };
+  if (!goal) return { ...base, title: 'Pick what you’re saving for', body: 'Add a goal first, so the money has somewhere protected to go.', action: { type: 'new-goal', label: 'Add Goal' } };
   if (need <= 0) return { ...base, title: 'You’re already on course', body: `Your goals add up to ${money(planned)} this cycle, which covers it.`, action: null };
   const spare = Math.max(0, view.unplanned);
   const cuts = [];
@@ -163,7 +169,7 @@ export function savePlan(state, view, target) {
       ? `Taking about ${Math.round(share * 100)}% from each flexible category gets you there. Nothing is cut out completely.`
       : `Reaching ${money(target)} would take more than a fifth of your everyday money. Stopping at ${money(reach)} keeps some breathing room.`,
     action: {
-      type: 'plans', label: 'Review this change', categories: cuts,
+      type: 'plans', label: 'Review Changes', categories: cuts,
       goals: [{ id: goal.id, name: goal.name, from: goal.plan, plan: (goal.plan ?? 0) + Math.round((reach - planned) * ({ weekly: 52 / 12, semimonthly: 2 }[view.cycle.type] ?? 1)) }],
     },
   };
@@ -242,13 +248,13 @@ export function answer(message, state, view) {
   if (paidWord) {
     const bill = state.bills.find((b) => !b.paid && wordsOf(b.name).some((word) => new RegExp(`\\b${word}`, 'i').test(text)));
     if (bill) {
-      if (!allowed(state, 'bills')) return say('I’m not allowed to look at your bills right now. You can change that under “What I can use”.');
+      if (!allowed(state, 'bills')) return say('I’m not allowed to look at your bills right now. You can change that under “Data Access”.');
       const due = view.due.find((d) => d.bill.id === bill.id && d.current);
-      if (!due) return say(`${bill.name} has nothing left to pay this cycle. Its next due date is ${shortDate(bill.due_date)}.`, { action: { type: 'go', label: 'See bills', to: 'budget', tab: 'bills' } });
+      if (!due) return say(`${bill.name} has nothing left to pay this cycle. Its next due date is ${shortDate(bill.due_date)}.`, { action: { type: 'go', label: 'View Bills', to: 'budget', tab: 'bills' } });
       const part = amount && amount < due.left;
       return say(part ? `I’ll record that as a part payment, with ${money(due.left - amount)} left to pay. Is this right?` : 'Is this right? I’ll record it only if you confirm.', {
         facts: [['Bill', bill.name], ['Amount', money(Math.min(amount ?? due.left, due.left))], ['Paid on', shortDate(readDate(text, state.today))]],
-        action: { type: 'pay', label: 'Record payment', id: bill.id, name: bill.name, amount: Math.min(amount ?? due.left, due.left), date: readDate(text, state.today) },
+        action: { type: 'pay', label: 'Record Payment', id: bill.id, name: bill.name, amount: Math.min(amount ?? due.left, due.left), date: readDate(text, state.today) },
       });
     }
     if (!amount) return say('I couldn’t match that to one of your bills. Which bill was it, or how much did you pay?');
@@ -257,7 +263,7 @@ export function answer(message, state, view) {
     const date = readDate(text, state.today);
     return say('Shall I add this as income?', {
       facts: [['Income', money(amount)], ['Date', shortDate(date)]],
-      action: { type: 'transaction', label: 'Add income', draft: { type: 'income', amount, date, note: /salary|sahod|sweldo/i.test(text) ? 'Salary' : 'Income', category_id: null } },
+      action: { type: 'transaction', label: 'Add Income', draft: { type: 'income', amount, date, note: /salary|sahod|sweldo/i.test(text) ? 'Salary' : 'Income', category_id: null } },
     });
   }
   if (amount && /\b(spent|spend|bought|paid|cost|gastos|ordered|for|on)\b/i.test(text)) {
@@ -267,7 +273,7 @@ export function answer(message, state, view) {
     const note = about ? about[0].toUpperCase() + about.slice(1) : category?.name ?? '';
     return say(category ? 'Is this right? You can edit it before saving.' : 'I’m not sure which category this belongs to. Check it before saving.', {
       facts: [['Expense', money(amount)], ['Category', category?.name ?? 'Not chosen'], ['Date', shortDate(date)]],
-      action: { type: 'transaction', label: 'Add expense', unsure: !category, draft: { type: 'expense', amount, date, note, category_id: category?.id ?? null } },
+      action: { type: 'transaction', label: 'Add Expense', unsure: !category, draft: { type: 'expense', amount, date, note, category_id: category?.id ?? null } },
     });
   }
   const list = suggestions(state, view);
@@ -275,7 +281,7 @@ export function answer(message, state, view) {
   if (/\b(food|meal|eat|order)/i.test(text) && pick('over-plan')) return fromSuggestion(pick('over-plan'));
   if (/\b(ride|commute|transport|grab|home)\b/i.test(text) && pick('commute')) return fromSuggestion(pick('commute'));
   if (/\b(bill|due|owe|upcoming)/i.test(text)) {
-    if (!allowed(state, 'bills')) return say('I’m not allowed to look at your bills right now. You can change that under “What I can use”.');
+    if (!allowed(state, 'bills')) return say('I’m not allowed to look at your bills right now. You can change that under “Data Access”.');
     return say(view.due.length ? `You have ${money(view.reserved)} to pay by ${shortDate(view.until)}. It’s already set aside.` : 'Nothing is due before your next income.', {
       facts: view.due.slice(0, 5).map((d) => [`${d.bill.name}, ${shortDate(d.due)}`, money(d.left)]),
     });

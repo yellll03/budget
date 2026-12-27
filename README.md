@@ -41,6 +41,8 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `public/assistant.js` | The assistant's rules |
 | `public/app.js`, `pages.js`, `sheets.js`, `chat.js`, `account.js` | The interface, in React without a build step |
 | `public/ui.js`, `brand.js`, `style.css` | Building blocks, the logo, and the colors and spacing |
+| `public/choices.js` | The income, bill and goal options in the dropdowns |
+| `public/billpicker.js` | Choosing several bills at once |
 | `public/rules.js`, `dates.js`, `format.js` | Account rules, dates, and how money is written |
 | `test/` | Automated tests |
 | `Dockerfile`, `railway.json` | How Railway builds and checks the app |

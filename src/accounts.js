@@ -135,8 +135,8 @@ export function openAccounts(dataDir, today) {
     const passwordHash = await hashPassword(password);
     // Checked after the slow hashing, so two sign-ups at once cannot both pass.
     refuse({
-      email: emailTaken(email) && 'This email already has an account. Sign in instead.',
-      username: get('SELECT 1 FROM users WHERE username = ?', username) && 'That username is taken. Try another one.',
+      email: emailTaken(email) && 'This email address is already registered.',
+      username: get('SELECT 1 FROM users WHERE username = ?', username) && 'This username is already taken.',
     }, 409);
     const first = !get('SELECT 1 FROM users');
     const id = Number(run('INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)', username, email, passwordHash)
@@ -154,20 +154,20 @@ export function openAccounts(dataDir, today) {
     const login = typed(input.login, 300).trim();
     const password = typed(input.password);
     refuse({
-      login: !login && 'Enter your username or email.',
-      password: !password && 'Enter your password.',
+      login: !login && 'Username or email address is required.',
+      password: !password && 'Password is required.',
     });
     const user = get(`SELECT * FROM users WHERE ${login.includes('@') ? 'email' : 'username'} = ? COLLATE NOCASE`, login);
     const matches = await passwordMatches(password, user?.password_hash ?? DUMMY);
     // The same message either way, so this form does not reveal who has an account.
-    if (!user || !matches) throw new InputError('That username or email and password don’t match. Check both and try again.', 401);
+    if (!user || !matches) throw new InputError('Incorrect username, email address or password.', 401);
     return startSession(user.id, input.remember === true);
   }
 
   async function confirmPassword(userId, password) {
     const user = get('SELECT password_hash FROM users WHERE id = ?', userId);
     if (!user || !(await passwordMatches(typed(password), user.password_hash))) {
-      refuse({ password: password ? 'That isn’t your current password.' : 'Enter your current password.' }, 403);
+      refuse({ password: password ? 'Incorrect password.' : 'Password is required.' }, 403);
     }
   }
 
@@ -186,7 +186,7 @@ export function openAccounts(dataDir, today) {
     const email = typed(input.email, 300).trim().toLowerCase();
     refuse({ email: emailProblem(email) });
     await confirmPassword(userId, input.password);
-    refuse({ email: emailTaken(email, userId) && 'Another account already uses this email.' }, 409);
+    refuse({ email: emailTaken(email, userId) && 'This email address is already registered.' }, 409);
     run('UPDATE users SET email = ? WHERE id = ?', email, userId);
   }
 

@@ -23,6 +23,7 @@ function buildRoutes() {
     ['POST', '/api/undo', ({ budget, body }) => budget.undo(body)],
     ['PUT', '/api/settings', ({ budget, body }) => budget.saveSettings(body)],
     ['PUT', '/api/plans', ({ budget, body }) => budget.savePlans(body)],
+    ['POST', '/api/setup', ({ budget, body }) => budget.setUp(body)],
     ['POST', '/api/sample', ({ budget }) => budget.loadSample()],
     ['POST', '/api/erase', ({ budget }) => budget.erase()],
     ['POST', '/api/transactions', ({ budget, body }) => budget.saveTransaction(null, body)],
@@ -126,7 +127,7 @@ export function createApp({ accounts, online = false, inviteCode = '' }) {
         signUpTries.check(ip);
         const details = accounts.checkSignUp(body); // typing mistakes don't use up the stricter limit below
         if (inviteCode && body.code !== inviteCode) {
-          const message = 'That invite code isn’t correct.';
+          const message = 'Invalid invite code.';
           throw new InputError(message, 403, { code: message });
         }
         signUpLimit.check(ip);

@@ -344,6 +344,16 @@ export function createBudget(db, today) {
     }
   }
 
+  /** First-time setup: everything is saved together, or nothing is. */
+  function setUp(input) {
+    const list = (value) => (Array.isArray(value) ? value.slice(0, 40) : []);
+    for (const source of list(input.income)) saveIncome(null, source);
+    for (const bill of list(input.bills)) saveBill(null, bill);
+    for (const goal of list(input.goals)) saveGoal(null, goal);
+    const { opening_cash: before } = one('SELECT opening_cash FROM settings');
+    saveSettings({ ...input.settings, opening_cash: before + (input.cash ?? 0), onboarded: true });
+  }
+
   // ---------- Sample month and starting over ----------
 
   function erase() {
@@ -408,7 +418,7 @@ export function createBudget(db, today) {
 
   const changes = {
     saveSettings, saveCategory, deleteCategory, savePlans, saveIncome, deleteIncome, receiveIncome,
-    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveBill, deleteBill, payBill, erase, loadSample,
+    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveBill, deleteBill, payBill, setUp, erase, loadSample,
   };
   return { getState: () => ({ state: getState() }), undo, ...Object.fromEntries(Object.entries(changes).map(([name, fn]) => [name, change(fn)])) };
 }

@@ -3,11 +3,11 @@ import { html, useCallback, useEffect, useMemo, useRef, useState } from './react
 import { Icon, api } from './ui.js';
 import { Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome } from './account.js';
-import { Assistant, Budget, Goals, Home, Profile, cycleName } from './pages.js';
+import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Chat } from './chat.js';
 import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
-import { longDate, shortDate, useCurrency } from './format.js';
+import { longDate, useCurrency } from './format.js';
 
 const NAV = [['home', 'Home'], ['budget', 'Budget'], ['goals', 'Goals'], ['assistant', 'Assistant']];
 const PAGES = { home: Home, budget: Budget, goals: Goals, assistant: Assistant, profile: Profile };
@@ -38,6 +38,7 @@ function App() {
         const { state: records } = await api('GET', 'state');
         useCurrency(records.settings.currency);
         setState(records);
+        setToast(null); // an older Undo no longer applies
       } else setState(null);
       setSession(next);
     } catch (error) { setFailure(error.message); }
@@ -74,7 +75,7 @@ function App() {
   const view = useMemo(() => state && overview(state), [state]);
 
   function leave(ended) {
-    setNotice(ended ? 'You’ve been signed out. Sign in again to continue.' : '');
+    setNotice(ended ? 'Your session has expired. Please sign in again.' : '');
     setSession((old) => ({ ...old, username: null }));
     setState(null); setSheet(null); setAccountSheet(null); setToast(null); setChat([]); setPanel(false);
   }
@@ -106,7 +107,7 @@ function App() {
   const signOut = async () => { try { await api('POST', 'signout'); window.location.hash = ''; leave(false); } catch (error) { say(error.message); } };
 
   if (failure && !state) {
-    return html`<div class="center"><${Wordmark} height="30" /><p>${failure}</p><button type="button" class="primary" onClick=${load}>Try again</button></div>`;
+    return html`<div class="center"><${Wordmark} height="30" /><p>${failure}</p><button type="button" class="primary" onClick=${load}>Try Again</button></div>`;
   }
   if (!session) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
   if (!session.username) return html`<${Entry} inviteOnly=${session.invite_only} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
@@ -115,13 +116,14 @@ function App() {
   const app = {
     state, view, session, page, tab, sheet, chat, setChat, panel,
     act, say, go, signOut, reload: load, refreshSession: load,
+    guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
     open: (name, props) => setSheet([name, props]), close: () => setSheet(null), account: setAccountSheet,
   };
   if (!state.settings.onboarded) return html`<${Welcome} app=${app} />`;
 
   const name = state.settings.display_name || session.username;
   const Page = PAGES[page];
-  const titles = { home: `Hi, ${name}`, budget: 'Budget', goals: 'Goals', assistant: 'Assistant', profile: 'Profile' };
+  const titles = { home: `Hello, ${name}`, budget: 'Budget', goals: 'Goals', assistant: 'Assistant', profile: 'Profile' };
   const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${id} /><span>${label}</span></a>`);
   const showPanel = panel && page !== 'assistant';
 
@@ -134,11 +136,11 @@ function App() {
     </header>
     <main id="main">
       <div class="page-head"><div><h1 ref=${heading} tabIndex="-1">${titles[page]}</h1>
-          ${page === 'home' && html`<p>${longDate(state.today)}. ${cycleName[view.cycle.type]} runs to ${shortDate(view.cycle.end)}.</p>`}</div>
+          ${page === 'home' && html`<p>${longDate(state.today)}</p>`}</div>
         <div class="buttons">
-          ${page !== 'assistant' && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="18" />Ask Montra</button>`}
-          ${(page === 'home' || page === 'budget') && html`<button type="button" class="primary add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add transaction</button>`}</div></div>
-      ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">This is sample data. Everything here can be edited. <button type="button" class="link" onClick=${() => app.open('erase')}>Start with my own numbers</button></p>`}
+          ${page !== 'assistant' && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="18" />Assistant</button>`}
+          ${(page === 'home' || page === 'budget') && (page === 'budget' || state.transactions.length + state.bills.length + state.income.length > 0) && html`<button type="button" class="primary add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div></div>
+      ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
       <${Page} app=${app} />
     </main>
     ${showPanel && html`<aside class="panel" aria-label="Assistant"><${Chat} app=${app} /></aside>`}

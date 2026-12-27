@@ -1,0 +1,52 @@
+// Choose several bills from one dropdown, then give each its own amount and due date.
+import { html, useRef, useState } from './react.js';
+import { Field, Icon, MultiSelect, problemWith, useLiveCheck } from './ui.js';
+import { parseMoney } from './format.js';
+import { BILL_GROUPS, billKind } from './choices.js';
+
+const fieldsFor = (row) => [
+  ...(row.custom ? [{ name: 'name', label: 'Bill Name', required: true, max: 60 }] : []),
+  { name: 'amount', label: 'Amount', kind: 'money', required: true },
+  { name: 'due_date', label: 'Due Date', kind: 'date', required: true },
+];
+
+export function BillPicker({ rows, setRows, submit, secondary, onSubmit }) {
+  const live = useLiveCheck();
+  const [failure, setFailure] = useState('');
+  const [working, setWorking] = useState(false);
+  const form = useRef();
+  const add = (row) => setRows((old) => [...old, { key: `${Date.now()}-${old.length}`, amount: '', due_date: '', ...row }]);
+  const toggle = (name) => (rows.some((r) => !r.custom && r.name === name) ? setRows((old) => old.filter((r) => r.custom || r.name !== name)) : add({ name }));
+  const update = (key, name, value) => setRows((old) => old.map((r) => (r.key === key ? { ...r, [name]: value } : r)));
+
+  const send = async (event) => {
+    event.preventDefault();
+    if (working) return;
+    live.touch(...rows.flatMap((r) => fieldsFor(r).map((f) => `${r.key}.${f.name}`)));
+    if (rows.some((r) => fieldsFor(r).some((f) => problemWith(f, r)))) {
+      requestAnimationFrame(() => form.current?.querySelector('[aria-invalid="true"]')?.focus());
+      return;
+    }
+    setWorking(true);
+    setFailure('');
+    try {
+      await onSubmit(rows.map((r) => ({ name: r.name.trim(), amount: parseMoney(r.amount), due_date: r.due_date, repeats: 'monthly', kind: r.custom ? 'bill' : billKind(r.name) })));
+    } catch (error) { setFailure(error.message); }
+    if (form.current) setWorking(false);
+  };
+
+  return html`<form ref=${form} noValidate onSubmit=${send}>
+    <${MultiSelect} label="Monthly Bills" placeholder="Select your bills" groups=${BILL_GROUPS} onToggle=${toggle}
+      selected=${rows.map((r) => (r.custom ? r.key : r.name))}
+      extra=${(close) => html`<button type="button" class="link" onClick=${() => { add({ name: '', custom: true }); close(); }}>Add another bill</button>`} />
+    ${rows.length > 0 && html`<ul class="bill-rows">${rows.map((r) => html`<li key=${r.key}><div role="group" aria-label=${r.name || 'New bill'}>
+      <div class="section-head"><strong>${r.custom ? r.name || 'Other Bill' : r.name}</strong>
+        <button type="button" class="icon-button quiet" aria-label=${`Remove ${r.name || 'this bill'}`} onClick=${() => setRows((old) => old.filter((x) => x.key !== r.key))}><${Icon} name="close" size="18" /></button></div>
+      <div class="pair">${fieldsFor(r).map((f) => html`<${Field} key=${f.name} field=${f} value=${r[f.name]} values=${r}
+        error=${live.touched[`${r.key}.${f.name}`] ? problemWith(f, r) : ''}
+        onChange=${(value) => { update(r.key, f.name, value); live.typing(`${r.key}.${f.name}`); }}
+        onLeave=${() => r[f.name] && live.touch(`${r.key}.${f.name}`)} />`)}</div></div></li>`)}</ul>`}
+    ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}
+    <div class="buttons">${rows.length > 0 && html`<button class="primary" disabled=${working}>${working ? 'Saving…' : submit}</button>`}${secondary}</div>
+  </form>`;
+}

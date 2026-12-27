@@ -28,7 +28,7 @@ async function api(method, path, body, headers = {}) {
   const setCookie = response.headers.get('set-cookie');
   return { status: response.status, data: await response.json(), setCookie, session: setCookie?.split(';')[0] };
 }
-const PASSWORD = 'correct horse battery';
+const PASSWORD = 'correct-horse-battery';
 const signUp = (username, extra) => api('POST', '/api/signup', { username, email: `${username}@example.com`, password: PASSWORD, ...extra });
 const state = async () => (await api('GET', '/api/state')).data.state;
 const view = async () => overview(await state());
@@ -317,7 +317,7 @@ describe('accounts', () => {
     cookie = (await signUp('juan', { email: '  Juan.dela-Cruz+baon@Mail.Example.PH ' })).session;
     assert.equal((await api('GET', '/api/session')).data.email, 'juan.dela-cruz+baon@mail.example.ph');
   });
-  for (const password of ['short', 'password123', 'aaaaaaaaaaaa', 'xx-someone-99', '']) {
+  for (const password of ['sh@rt', 'no-Numb3r12', 'letters1only', '1357-9135', 'has space@', 'xx-someone-99', 'password!!', '']) {
     it(`refuses the password "${password}"`, async () => {
       assert.ok((await signUp('someone', { password })).data.fields.password);
     });
@@ -374,8 +374,8 @@ describe('accounts', () => {
   });
   it('signs out other devices when the password changes', async () => {
     const old = cookie;
-    assert.equal((await api('PUT', '/api/account/password', { password: 'wrong one here', new_password: 'a brand new password' })).status, 403);
-    const changed = await api('PUT', '/api/account/password', { password: PASSWORD, new_password: 'a brand new password' });
+    assert.equal((await api('PUT', '/api/account/password', { password: 'wrong one here', new_password: 'a-brand-new-one' })).status, 403);
+    const changed = await api('PUT', '/api/account/password', { password: PASSWORD, new_password: 'a-brand-new-one' });
     assert.equal((await api('GET', '/api/state')).status, 401);
     cookie = changed.session;
     assert.notEqual(cookie, old);

@@ -32,6 +32,10 @@ const ICONS = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4',
   send: 'M5 12h13M12.500 6.500 18 12l-5.500 5.500',
   next: 'M9 5l7 7-7 7',
+  down: 'M6 9.500l6 6 6-6',
+  eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  'eye-off': 'M4 4l16 16M9.900 5.700A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a16 16 0 0 1-3 3.700M6.200 7.300A15.500 15.500 0 0 0 2.500 12S6 18.500 12 18.500a9.300 9.300 0 0 0 4-.900M10 10a3 3 0 0 0 4 4',
+  alert: 'M12 8v5M12 16.200v.100M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
 };
 export const Icon = ({ name, size = 22 }) => html`
   <svg class="icon" viewBox="0 0 24 24" width=${size} height=${size} fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
@@ -106,11 +110,26 @@ export function Sheet({ title, onClose, children }) {
 }
 
 // ---------- Forms ----------
-// A field is { name, label, kind, hint, required, missing, check, show, options, rules, max }.
+// A field is { name, label, kind, hint, required, missing, check, show, options, rules, max, noSpaces }.
 // kind: text (default), money, number, date, select, choice, checkbox, email, password.
-// check(value, values) says what is wrong, or '' when fine. show(values) hides fields that don't apply.
+// check(value, values) says what is wrong, or '' when valid. show(values) hides fields that don't apply.
 
-function Field({ field, value, values, error, onChange, onLeave }) {
+/** What is wrong with one field right now, or ''. */
+export function problemWith(field, values) {
+  const value = values[field.name];
+  const text = String(value ?? '').trim();
+  if (field.required && !text) return field.missing ?? `${field.label[0]}${field.label.slice(1).toLowerCase()} is required.`;
+  if (field.kind === 'money' && text && !(parseMoney(text) >= (field.zero ? 0 : 1))) return field.zero ? 'Enter a valid amount.' : 'Amount must be greater than 0.';
+  return (text && field.check?.(value, values)) || '';
+}
+
+const clean = (field, value) => {
+  if (field.kind === 'money') return value.replace(/[^\d.,]/g, '');
+  if (field.kind === 'number') return value.replace(/\D/g, '');
+  return field.noSpaces ? value.replace(/\s/g, '') : value;
+};
+
+export function Field({ field, value, values, error, onChange, onLeave }) {
   const id = useId();
   const [visible, setVisible] = useState(false);
   const { kind = 'text' } = field;
@@ -119,7 +138,7 @@ function Field({ field, value, values, error, onChange, onLeave }) {
     'aria-describedby': `${id}-note`, 'aria-required': field.required || undefined,
     onBlur: onLeave,
   };
-  const type = (event) => onChange(event.target.value);
+  const type = (event) => onChange(clean(field, event.target.value));
 
   if (kind === 'choice') {
     return html`<fieldset class="field"><legend>${field.label}</legend><div class="choice">
@@ -133,22 +152,40 @@ function Field({ field, value, values, error, onChange, onLeave }) {
   }
   let input;
   if (kind === 'select') {
-    input = html`<select ...${common} value=${value ?? ''} onChange=${type}>${field.options.map(([option, label]) => html`<option key=${option} value=${option}>${label}</option>`)}</select>`;
+    input = html`<span class="select"><select ...${common} value=${value ?? ''} onChange=${type}>
+      ${field.placeholder && html`<option value="" disabled>${field.placeholder}</option>`}
+      ${field.options.map(([option, label]) => html`<option key=${option} value=${option}>${label}</option>`)}</select><${Icon} name="down" size="18" /></span>`;
   } else if (kind === 'money') {
-    input = html`<span class="with-symbol"><span aria-hidden="true">${symbol()}</span><input ...${common} inputMode="decimal" autoComplete="off" placeholder="0" value=${value ?? ''} onChange=${type} /></span>`;
+    input = html`<span class="with-symbol"><span aria-hidden="true">${symbol()}</span><input ...${common} inputMode="decimal" autoComplete="off" placeholder="0.00" value=${value ?? ''} onChange=${type} /></span>`;
   } else if (kind === 'password') {
     input = html`<span class="with-button"><input ...${common} type=${visible ? 'text' : 'password'} maxLength="200" autoComplete=${field.autocomplete} value=${value ?? ''} onChange=${type} />
-      <button type="button" class="link" aria-label=${`${visible ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`} onClick=${() => setVisible(!visible)}>${visible ? 'Hide' : 'Show'}</button></span>`;
+      <button type="button" class="icon-button" aria-label=${`${visible ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`} onClick=${() => setVisible(!visible)}><${Icon} name=${visible ? 'eye-off' : 'eye'} size="20" /></button></span>`;
   } else {
-    input = html`<input ...${common} type=${kind} maxLength=${field.max} inputMode=${kind === 'number' ? 'numeric' : undefined}
-      autoComplete=${field.autocomplete ?? 'off'} autoCapitalize=${field.autocomplete ? 'none' : undefined} value=${value ?? ''} onChange=${type} />`;
+    // Email boxes are plain text boxes to the browser, so that typed spaces can be removed reliably.
+    input = html`<input ...${common} type=${['email', 'number'].includes(kind) ? 'text' : kind} maxLength=${field.max} inputMode=${{ number: 'numeric', email: 'email' }[kind]}
+      autoComplete=${field.autocomplete ?? 'off'} autoCapitalize=${field.autocomplete ? 'none' : undefined} spellCheck=${field.autocomplete ? 'false' : undefined} value=${value ?? ''} onChange=${type} />`;
   }
-  return html`<div class="field">
-    <label for=${id}>${field.label}${!field.required && !field.quiet && html`<small> optional</small>`}</label>
+  return html`<div class=${`field ${error ? 'wrong' : ''}`}>
+    <label for=${id}>${field.label}${!field.required && !field.quiet && html`<small> (Optional)</small>`}</label>
     ${input}
-    ${field.rules && html`<ul class="rules">${field.rules(value ?? '', values).map(([text, met]) => html`<li key=${text} class=${met ? 'met' : ''}>${text}<span class="sr">${met ? ', done' : ', not yet'}</span></li>`)}</ul>`}
-    <p id=${`${id}-note`} class=${error ? 'error' : 'hint'}>${error || field.hint}</p>
+    <p id=${`${id}-note`} class=${error ? 'error' : 'hint'} aria-live="polite">${error ? html`<${Icon} name="alert" size="16" />${error}` : field.hint}</p>
+    ${field.rules && html`<ul class="rules">${field.rules(value ?? '').map(([text, met]) => html`<li key=${text} class=${met ? 'met' : ''}>${text}<span class="sr">${met ? ', met' : ', not met'}</span></li>`)}</ul>`}
   </div>`;
+}
+
+/**
+ * Checks fields while the person types. A field is first judged half a second after they
+ * pause, or when they leave it. From then on, its message updates with every key.
+ */
+export function useLiveCheck() {
+  const [touched, setTouched] = useState({});
+  const timers = useRef({});
+  useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
+  const touch = (...names) => setTouched((old) => (names.every((name) => old[name]) ? old : { ...old, ...Object.fromEntries(names.map((name) => [name, true])) }));
+  return {
+    touched, touch,
+    typing: (name) => { clearTimeout(timers.current[name]); timers.current[name] = setTimeout(() => touch(name), 500); },
+  };
 }
 
 export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, children, secondary }) {
@@ -156,24 +193,16 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
     const start = initial[field.name] ?? field.value;
     return [field.name, field.kind === 'money' ? moneyInput(start) : start ?? (field.kind === 'checkbox' ? false : '')];
   })));
-  const [errors, setErrors] = useState({});
+  const live = useLiveCheck();
+  const [refused, setRefused] = useState({}); // messages from the server
   const [failure, setFailure] = useState('');
   const [working, setWorking] = useState(false);
   const [asking, setAsking] = useState(false);
   const form = useRef();
   const shown = fields.filter((field) => !field.show || field.show(values));
+  const errorFor = (field) => refused[field.name] || (live.touched[field.name] ? problemWith(field, values) : '');
 
-  const problem = (field, all = values) => {
-    const value = all[field.name];
-    const text = String(value ?? '').trim();
-    if (field.required && !text) return field.missing ?? `Enter ${field.label.toLowerCase()}.`;
-    if (field.kind === 'money' && text && !(parseMoney(text) >= (field.zero ? 0 : 1))) return 'Enter an amount such as 150 or 150.50.';
-    return (text && field.check?.(value, all)) || '';
-  };
-  const show = (found) => {
-    setErrors(found);
-    requestAnimationFrame(() => form.current?.querySelector('[aria-invalid="true"]')?.focus());
-  };
+  const focusFirst = () => requestAnimationFrame(() => form.current?.querySelector('[aria-invalid="true"]')?.focus());
   const attempt = async (work) => {
     setWorking(true);
     setFailure('');
@@ -181,16 +210,15 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
       await work();
     } catch (error) {
       const known = Object.fromEntries(Object.entries(error.fields ?? {}).filter(([name]) => shown.some((field) => field.name === name)));
-      if (Object.keys(known).length) show(known);
-      else setFailure(error.message);
+      if (Object.keys(known).length) { setRefused(known); focusFirst(); } else setFailure(error.message);
     }
     if (form.current) setWorking(false);
   };
   const send = (event) => {
     event.preventDefault();
     if (working) return;
-    const found = Object.fromEntries(shown.map((field) => [field.name, problem(field)]).filter(([, message]) => message));
-    if (Object.keys(found).length) { show(found); return; }
+    live.touch(...shown.map((field) => field.name));
+    if (shown.some((field) => problemWith(field, values))) { focusFirst(); return; }
     const ready = Object.fromEntries(shown.map((field) => {
       const value = values[field.name];
       if (field.kind === 'money') return [field.name, String(value).trim() ? parseMoney(value) : null];
@@ -199,17 +227,50 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
     }));
     attempt(() => onSubmit(ready));
   };
+  const change = (field) => (value) => {
+    setValues((old) => ({ ...old, [field.name]: value }));
+    setRefused((old) => ({ ...old, [field.name]: '' }));
+    setFailure('');
+    live.typing(field.name);
+  };
 
   return html`<form ref=${form} method="post" noValidate onSubmit=${send}>
-    ${shown.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]} values=${values} error=${errors[field.name]}
-      onChange=${(value) => { setValues((old) => ({ ...old, [field.name]: value, ...field.also?.(value, old) })); setErrors((old) => ({ ...old, [field.name]: '' })); }}
-      onLeave=${() => { if (String(values[field.name] ?? '').trim()) setErrors((old) => ({ ...old, [field.name]: problem(field) })); }} />`)}
+    ${shown.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]} values=${values} error=${errorFor(field)}
+      onChange=${change(field)} onLeave=${() => { if (String(values[field.name] ?? '').trim()) live.touch(field.name); }} />`)}
     ${typeof children === 'function' ? children(values) : children}
-    ${failure && html`<p class="error" role="alert">${failure}</p>`}
+    ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}
     ${asking ? html`<div class="confirm" role="alert"><p>${remove.question}</p>
         <div class="buttons"><button type="button" class="primary" disabled=${working} onClick=${() => attempt(remove.run)}>${remove.label}</button>
-        <button type="button" onClick=${() => setAsking(false)}>Keep it</button></div></div>`
+        <button type="button" onClick=${() => setAsking(false)}>Cancel</button></div></div>`
       : html`<div class="buttons"><button class="primary" disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${secondary}
         ${remove && html`<button type="button" class="link end" onClick=${() => setAsking(true)}>${remove.label}</button>`}</div>`}
   </form>`;
+}
+
+// ---------- A dropdown where several choices can be ticked ----------
+
+export function MultiSelect({ label, placeholder, groups, selected, onToggle, extra }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef();
+  const id = useId();
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (event) => { if (!box.current?.contains(event.target) && !event.target.contains?.(box.current)) setOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); };
+  }, [open]);
+  const escape = (event) => {
+    if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); box.current.querySelector('button').focus(); }
+  };
+  return html`<div class="field multi" ref=${box} onKeyDown=${escape}>
+    <span class="label" id=${`${id}-l`}>${label}</span>
+    <button type="button" class="multi-button" aria-expanded=${open} aria-controls=${`${id}-p`} aria-labelledby=${`${id}-l ${id}-v`} onClick=${() => setOpen(!open)}>
+      <span id=${`${id}-v`}>${selected.length ? `${selected.length} selected` : placeholder}</span><${Icon} name="down" size="18" /></button>
+    ${open && html`<div class="multi-panel" id=${`${id}-p`} role="group" aria-labelledby=${`${id}-l`}>
+      ${groups.map(([title, options]) => html`<div key=${title}><p>${title}</p>${options.map((option) => html`<label class="check" key=${option}>
+        <input type="checkbox" checked=${selected.includes(option)} onChange=${() => onToggle(option)} /><span>${option}</span></label>`)}</div>`)}
+      <div class="multi-end">${extra?.(() => setOpen(false))}<button type="button" class="small primary" onClick=${() => { setOpen(false); box.current.querySelector('button').focus(); }}>Done</button></div>
+    </div>`}
+  </div>`;
 }
