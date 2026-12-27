@@ -66,14 +66,17 @@ function Transaction({ app, draft: given = {} }) {
   const usual = editing || given.amount ? [] : usualExpenses(state);
   return html`
   ${added && html`<p class="added" role="status"><${Icon} name="check" size="18" />${added}</p>`}
-  ${usual.length > 0 && html`<div class="usual"><p>Add again</p><div>${usual.map((t) => html`<button type="button" class="small" key=${t.id} onClick=${() => { setAdded(''); start({ type: 'expense', amount: t.amount, category_id: t.category_id, note: t.note, ...(t.account_id ? { account_id: t.account_id } : {}) }); }}>
+  ${usual.length > 0 && html`<div class="usual"><p>Add Again</p><div>${usual.map((t) => html`<button type="button" class="small" key=${t.id} onClick=${() => { setAdded(''); start({ type: 'expense', amount: t.amount, category_id: t.category_id, note: t.note, ...(t.account_id ? { account_id: t.account_id } : {}) }); }}>
     <span>${t.note || state.categories.find((c) => c.id === t.category_id)?.name || 'Expense'}</span><span class="num">${money(t.amount)}</span></button>`)}</div></div>`}
   <${Form} key=${round} again=${!editing && !given.amount && 'Save and Add Another'}
     initial=${{ type: 'expense', date: state.today, account_id: usualAccount(state, 'expense'), ...draft, into_id: draft.type === 'income' && editing ? draft.account_id : usualAccount(state, 'income'), ...(draft.type === 'income' ? { account_id: usualAccount(state, 'expense') } : {}) }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
     fields=${[
       ...(draft.bill_due ? [] : [{ name: 'type', label: 'Type', kind: 'choice', options: [['expense', 'Expense'], ['income', 'Income']] }]),
       { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: !editing, note: (v) => !editing && leaves(state, v), warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
-      { name: 'category_id', label: 'Category', kind: 'chips', numeric: true, options: [...categories.map((c) => [c.id, c.name]), ['', 'Uncategorized']], show: (v) => v.type !== 'income' && !draft.bill_due },
+      { name: 'category_id', label: 'Category', kind: 'select', quiet: true, numeric: true, options: [['', 'No category'], ...categories.map((c) => {
+        const { cycle_plan: plan, left } = app.view.categories.find((x) => x.id === c.id) ?? {};
+        return [c.id, plan > 0 ? `${c.name}, ${money(Math.abs(left))} ${left < 0 ? 'over' : 'left'}` : c.name];
+      })], show: (v) => v.type !== 'income' && !draft.bill_due },
       { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)),
         quick: [[state.today, 'Today'], [addDays(state.today, -1), 'Yesterday']] },
       // Income can't arrive on a credit card, so each type has its own list.

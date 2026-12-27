@@ -468,7 +468,7 @@ form { display: grid; gap: 16px; }
 .field { display: grid; gap: 5px; }
 label, legend, .label { font-weight: 600; font-size: var(--t3); }
 label small { font-weight: 400; }
-legend { margin-bottom: 5px; }
+legend { margin-bottom: 5px; padding: 0; }
 input, select, textarea { font: inherit; color: inherit; width: 100%; min-height: 46px; padding: 9px 13px; border: 1px solid var(--edge); border-radius: var(--radius); background-color: var(--white); }
 textarea { resize: vertical; min-height: 110px; }
 input::placeholder { color: var(--muted); }
@@ -522,9 +522,9 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
 .pick label:hover > span { border-color: var(--gold-deep); }
 .pick input:checked + span { border-color: var(--gold-deep); background: var(--gold-soft); font-weight: 650; box-shadow: inset 0 0 0 1px var(--gold-deep); }
 .pick input:focus-visible + span { outline: 3px solid var(--gold-deep); outline-offset: 2px; }
-.usual { margin-bottom: 16px; } .usual p { font-size: var(--t2); color: var(--muted); }
-.usual div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.usual button { display: inline-flex; gap: 8px; max-width: 100%; border-color: var(--line); font-weight: 500; } .usual button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .usual .num { font-weight: 700; }
+.usual p { font-size: var(--t3); font-weight: 600; line-height: 1.4; }
+.usual div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.usual button { display: inline-flex; align-items: center; gap: 8px; line-height: 1.4; max-width: 100%; border-color: var(--line); font-weight: 500; } .usual button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .usual .num { font-weight: 700; }
 .added { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 10px 14px; border-radius: var(--radius); background: var(--good-soft); color: var(--good); font-weight: 600; }
 .leaves { display: grid; gap: 4px; padding: 10px 14px; border-radius: var(--radius); background: var(--page); font-size: var(--t3); }
 .leaves p { display: flex; justify-content: space-between; gap: 12px; } .leaves strong { white-space: nowrap; }
