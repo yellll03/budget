@@ -13,12 +13,27 @@ export const balanceUnknown = (state) => !state.settings.opening_cash && !state.
 export const notFuture = (today, hint = '') => (value) => (value > today ? `Date cannot be in the future.${hint && ` ${hint}`}` : '');
 export const mustBeFuture = (today, unchanged) => (value) => (value <= today && value !== unchanged ? 'Target date must be in the future.' : '');
 
-export function savingProblem(goal, cash, direction) {
-  return (value) => {
+/** Why money can't come from this account (or from money outside the accounts, when there is none chosen), or ''. */
+export function sourceProblem(view, id, amount) {
+  const everyday = view.accounts.filter((a) => a.use === 'everyday');
+  const account = everyday.find((a) => a.id === Number(id));
+  if (account) return amount > account.balance ? `${account.name} only has ${money(Math.max(0, account.balance))}.${everyday.length > 1 ? ' Choose another account or a smaller amount.' : ''}` : '';
+  return everyday.length && amount > view.loose ? `Only ${money(Math.max(0, view.loose))} is outside your accounts. Choose the account it comes from.` : '';
+}
+/** Where money for savings should come from: the fullest account, or money outside them when only that is enough. */
+export function sourceFor(view, amount = 0) {
+  const [fullest] = view.accounts.filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance);
+  return !fullest || (fullest.balance < amount && view.loose >= amount) ? null : fullest.id;
+}
+
+export function savingProblem(goal, view, direction) {
+  const { cash } = view;
+  return (value, values = {}) => {
     const amount = parseMoney(value);
     if (direction === 'out') return amount > goal.saved ? `Amount must not exceed your savings of ${money(goal.saved)}.` : '';
     if (amount > goal.left) return `This goal only needs ${money(goal.left)} more.`;
-    return amount > cash ? `Amount must not exceed your current balance of ${money(Math.max(0, cash))}.` : '';
+    if (amount > cash) return `Amount must not exceed your current balance of ${money(Math.max(0, cash))}.`;
+    return sourceProblem(view, values.account_id, amount);
   };
 }
 
@@ -54,6 +69,15 @@ export function transactionWarning(state, view, values, before) {
     if (amount < left && nearLimit(plan.spent + amount - (before?.category_id === category ? back : 0), plan.cycle_plan)) return `This leaves ${money(left - amount)} of your ${plan.name} budget until ${shortDate(view.cycle.end)}.`;
   }
   return '';
+}
+
+/** For paying a bill: the record is allowed, because it may really have happened, but the gap is pointed out. */
+export function payingWarning(view, id, amount) {
+  const account = view.accounts.find((a) => a.id === Number(id));
+  if (account?.use === 'credit') return account.available != null && amount > account.available ? `This is ${money(amount - account.available)} over the credit limit of ${account.name}.` : '';
+  if (amount > view.cash) return `This is more than your current balance of ${money(Math.max(0, view.cash))}. Check it, or update your balance.`;
+  const short = sourceProblem(view, id, amount);
+  return short && `${short.split('. ')[0].replace(/\.$/, '')}. Check the account, or record a transfer first.`;
 }
 
 export function savingWarning(goal, view, value) {

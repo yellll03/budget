@@ -35,7 +35,7 @@ async function api(method, path, body, headers = {}) {
   return { status: response.status, data: await response.json(), setCookie, session: setCookie?.split(';')[0] };
 }
 const PASSWORD = 'correct-horse-battery';
-const signUp = (username, extra) => api('POST', '/api/signup', { username, email: `${username}@example.com`, password: PASSWORD, ...extra });
+const signUp = (username, extra) => api('POST', '/api/signup', { first_name: 'Test', username, email: `${username}@example.com`, password: PASSWORD, ...extra });
 const state = async () => (await api('GET', '/api/state')).data.state;
 const view = async () => overview(await state());
 const spend = (amount, extra = {}) =>
@@ -113,8 +113,9 @@ describe('the sample month', () => {
     assert.deepEqual([v.cash, v.reserved, v.safe], [P(26000), P(10100), P(11900)]);
   });
   it('does not count savings twice: a planned contribution leaves safe-to-spend alone', async () => {
-    const [goal] = (await state()).goals;
-    await api('POST', `/api/goals/${goal.id}/moves`, { direction: 'in', amount: P(2500) });
+    const { goals: [goal], accounts } = await state();
+    const bpi = accounts.find((a) => a.name === 'BPI Payroll').id;
+    await api('POST', `/api/goals/${goal.id}/moves`, { direction: 'in', amount: P(2500), account_id: bpi });
     const v = await view();
     assert.deepEqual([v.cash, v.to_save, v.safe, v.protected_savings, v.spent], [P(25500), P(1500), P(11900), P(25000), P(7000)]);
   });
@@ -617,7 +618,7 @@ describe('accounts', () => {
   it('says what is wrong with each field at once', async () => {
     const { status, data } = await api('POST', '/api/signup', { email: 'nope', username: 'a!', password: 'short' });
     assert.equal(status, 400);
-    assert.deepEqual(Object.keys(data.fields), ['email', 'username', 'password']);
+    assert.deepEqual(Object.keys(data.fields), ['first_name', 'email', 'username', 'password']);
     assert.equal((await api('POST', '/api/signup', { email: 5, username: null })).status, 400);
   });
   for (const email of ['plain', '@example.com', 'a@b', 'a b@example.com', 'a@@example.com', 'a..b@example.com', 'a@-bad.com', 'a@example.c0m']) {

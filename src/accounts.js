@@ -180,6 +180,7 @@ export function openAccounts(dataDir, today, cloud = null) {
       name: [input.first_name, input.last_name].map((part) => typed(part, 40).trim()).filter(Boolean).join(' ').slice(0, 40).trim(),
     };
     refuse({
+      first_name: !typed(input.first_name).trim() && 'First name is required.',
       email: emailProblem(details.email),
       username: usernameProblem(details.username),
       password: passwordProblem(details.password, details),

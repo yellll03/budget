@@ -878,3 +878,6 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 
 /* Fingers need more room than a mouse */
 @media (pointer: coarse) { .toolbar .tabs button, section .tabs button, .choice span { min-height: 44px; } }
+
+/* A percentage never breaks in two. */
+.line > .num { flex: none; white-space: nowrap; }

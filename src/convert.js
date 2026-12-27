@@ -66,7 +66,15 @@ export function convert(tables, to, rate, today) {
   together('goal_moves', (row) => row.goal_id);
   together('transactions', (row) => (row.bill_id && row.bill_due ? `${row.bill_id} ${row.bill_due}` : null));
 
+  const nudge = (row, field, by) => {
+    if (!by) return;
+    row[field] += by;
+    const kept = was.get(row);
+    if (kept?.[field]) kept[field][2] = row[field];
+  };
+
   next.transfers.forEach((row, i) => { row.cash_change = Math.sign(row.cash_change) * row.amount; exact.transfers[i].cash_change = Math.sign(row.cash_change) * exact.transfers[i].amount; });
+  for (const bill of next.bills) if (bill.kind === 'installment') nudge(bill, 'total', Math.max(0, bill.payments - bill.total)); // no payment of nothing
   for (const bill of next.bills) if (bill.kind === 'installment') [bill.amount] = splitPayments(bill.total, bill.payments);
 
   const [settings] = next.settings;
@@ -83,12 +91,6 @@ export function convert(tables, to, rate, today) {
   // whether it came in once or in fifty small pieces. Everyday cash follows its accounts.
   const see = (set) => overview({ today, settings: { ...set.settings[0], preferences: {} }, categories: set.categories, income: set.income, bills: set.bills, goals: set.goals,
     transactions: set.transactions, moves: set.goal_moves, notes: [], accounts: set.accounts, transfers: set.transfers });
-  const nudge = (row, field, by) => {
-    if (!by) return;
-    row[field] += by;
-    const kept = was.get(row);
-    if (kept?.[field]) kept[field][2] = row[field];
-  };
   const aim = see(exact);
   const got = see(next);
   next.accounts.forEach((row, i) => {

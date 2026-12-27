@@ -4,7 +4,7 @@
 
 import { addDays, dayOfWeek, startOfWeek } from './dates.js';
 import { cycleAt, purchase } from './money.js';
-import { money, shortDate } from './format.js';
+import { money, shortDate, symbol } from './format.js';
 import { balanceUnknown } from './checks.js';
 
 const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
@@ -184,7 +184,7 @@ const WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, nine: 9, twelve: 12 
 
 export function readAmount(text) {
   const clean = text.replace(/\b(\d+|two|three|four|five|six|nine|twelve)[\s-]*(months?|payments?|gives|times|x)\b/gi, ' ');
-  const match = /(?:₱|php|p)?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(k\b)?/i.exec(clean);
+  const match = /(?:[₱$€£¥]|php|p)?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(k\b)?/i.exec(clean);
   if (!match) return null;
   const value = Math.round(Number(match[1].replace(/,/g, '')) * (match[2] ? 1000 : 1) * 100);
   return value > 0 && value <= 10_000_000_000 ? value : null;
@@ -225,6 +225,23 @@ function guessCategory(text, categories, date) {
   return named ?? null;
 }
 
+// A currency written next to a number. $ and "dollars" fit any of the dollar currencies.
+const NUMBER = '\\d[\\d,.]*\\s*k?';
+const near = (signs, words) => new RegExp(`(?:${signs})\\s*\\d|${NUMBER}\\s*(?:${words})\\b`, 'i');
+const TYPED = [
+  [['PHP'], near('₱|\\bphp', 'php|pesos?|piso')], [['USD', 'SGD', 'AUD', 'CAD'], near('\\$|\\b(?:usd|sgd|aud|cad)', 'usd|sgd|aud|cad|dollars?')],
+  [['EUR'], near('€|\\beur', 'eur|euros?')], [['GBP'], near('£|\\bgbp', 'gbp|pounds?')], [['JPY'], near('¥|\\bjpy', 'jpy|yen')],
+];
+const NAMES = { PHP: 'pesos', USD: 'US dollars', EUR: 'euros', GBP: 'pounds', JPY: 'yen', SGD: 'Singapore dollars', AUD: 'Australian dollars', CAD: 'Canadian dollars' };
+const otherCurrency = (text, code) => { const found = TYPED.filter(([, pattern]) => pattern.test(text)); return found.length > 0 && !found.some(([codes]) => codes.includes(code)); };
+
+/** Things to try, with amounts that make sense in the person's currency. */
+export function examples(code) {
+  const [spent, price, saving] = { PHP: [250, 7000, 5000], JPY: [800, 15000, 10000] }[code] ?? [5, 120, 100];
+  const write = (amount) => `${symbol()}${amount.toLocaleString('en-PH')}`;
+  return [`I spent ${write(spent)} on food today`, `Can I afford a ${write(price)} purchase?`, `Help me save ${write(saving)} this month`, 'What bills are coming up?'];
+}
+
 const UPCOMING = /\b(tomorrow|tonight|next (?:week|month|payday|year)|later|bukas|mamaya|sa susunod)\b/i;
 
 const say = (text, extra = {}) => ({ text, facts: [], action: null, ...extra });
@@ -233,6 +250,8 @@ const say = (text, extra = {}) => ({ text, facts: [], action: null, ...extra });
 export function answer(message, state, view) {
   const text = message.trim();
   const amount = readAmount(text);
+  const { currency } = state.settings;
+  if (amount && otherCurrency(text, currency)) return say(`Your records are in ${NAMES[currency]}, so I haven’t recorded that. Tell me how much it was in ${NAMES[currency]}.`);
 
   if (amount && /\b(afford|buy|purchase|installment|instalment)\b/i.test(text)) {
     const payments = readPayments(text);
@@ -277,7 +296,7 @@ export function answer(message, state, view) {
   if (amount && /\b(spent|spend|bought|paid|cost|gastos|ordered|for|on)\b/i.test(text)) {
     const date = readDate(text, state.today);
     const category = guessCategory(text, state.categories, date);
-    const about = /\b(?:on|for)\s+(?!₱|\d)([a-z][a-z '’-]{1,40}?)(?=\s+(?:today|yesterday|on|last|this)\b|[.!?]|$)/i.exec(text)?.[1]?.trim();
+    const about = /\b(?:on|for)\s+(?![₱$€£¥]|\d)([a-z][a-z '’-]{1,40}?)(?=\s+(?:today|yesterday|on|last|this)\b|[.!?]|$)/i.exec(text)?.[1]?.trim();
     const note = about ? about[0].toUpperCase() + about.slice(1) : category?.name ?? '';
     return say(category ? 'Is this right? You can edit it before saving.' : 'I’m not sure which category this belongs to. Check it before saving.', {
       facts: [['Expense', money(amount)], ['Category', category?.name ?? 'Not chosen'], ['Date', shortDate(date)]],
@@ -304,9 +323,9 @@ export function answer(message, state, view) {
   if (/\b(goal|sav)/i.test(text)) {
     const goal = list.find((item) => item.id.startsWith('goal-'));
     if (goal) return fromSuggestion(goal);
-    return say('Tell me an amount, for example “Help me save ₱5,000 this month”, and I’ll show what it would take.');
+    return say(`Tell me an amount, for example “${examples(currency)[2]}”, and I’ll show what it would take.`);
   }
-  return say('I didn’t catch that. I can record spending, mark bills as paid, check a purchase, or help you save. Try “I spent ₱250 on food today”.');
+  return say(`I didn’t catch that. I can record spending, mark bills as paid, check a purchase, or help you save. Try “${examples(currency)[0]}”.`);
 }
 
 export const fromSuggestion = (item) => say(`${item.title}. ${item.body}`, { facts: item.facts, action: item.action });

@@ -8,9 +8,17 @@ import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
 import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
-import { balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, savingProblem, savingWarning, transactionWarning } from './checks.js';
+import { balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
+
+/** Income that was already spent or saved: removing it leaves a gap, so say where. */
+function incomeUsed(view, entry) {
+  if (entry?.type !== 'income') return '';
+  const place = view.accounts.find((a) => a.id === entry.account_id);
+  const gap = entry.amount - Math.max(0, place ? place.balance : view.cash);
+  return gap > 0 ? ` ${money(gap)} of it was already used, so ${place ? place.name : 'your balance'} will show less than zero.` : '';
+}
 
 function Transaction({ app, draft = {} }) {
   const { state } = app;
@@ -35,7 +43,7 @@ function Transaction({ app, draft = {} }) {
     ]}
     onSubmit=${({ into_id: into, ...v }) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v, ...(into === undefined ? {} : { account_id: into }) })}
     remove=${editing && {
-      what: draft.bill_due ? 'Payment' : 'Transaction', question: draft.bill_due ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?',
+      what: draft.bill_due ? 'Payment' : 'Transaction', question: draft.bill_due && draft.bill_id ? `Delete this payment? The bill due ${fullDate(draft.bill_due)} will show as unpaid again.` : draft.bill_due ? 'Delete this payment?' : `Delete this transaction?${incomeUsed(app.view, before)}`,
       run: () => app.act('Transaction deleted', 'DELETE', `transactions/${draft.id}`),
     }} />`;
 }
@@ -52,7 +60,7 @@ function Bill({ app, bill = {} }) {
       ...(bill.kind === 'installment' ? [] : [{ name: 'kind', label: 'Type', kind: 'choice', options: kinds }]),
       { ...named(bill.kind === 'installment' ? 'Item' : 'Bill Name'), warn: duplicateName(state.bills, 'a bill', bill.id) },
       { name: 'amount', label: 'Amount', kind: 'money', required: true, show: (v) => !parts(v) },
-      { name: 'price', label: 'Item Price', kind: 'money', required: true, show: parts },
+      { name: 'price', label: 'Item Price', kind: 'money', required: true, show: parts, check: (value, v) => (parseMoney(value) + (parseMoney(v.fees) || 0) < Number(v.payments) ? 'This is too small to split into that many payments.' : '') },
       { name: 'fees', label: 'Fees and Interest', kind: 'money', zero: true, hint: 'As stated in the seller’s terms. Leave blank if there are none.', show: parts },
       { name: 'payments', label: 'Number of Monthly Payments', kind: 'number', required: true, show: parts, check: (v) => (Number(v) >= 2 && Number(v) <= 60 && Number.isInteger(Number(v)) ? '' : 'Enter a number from 2 to 60.') },
       { name: 'due_date', label: 'Due Date', kind: 'date', required: true, warn: pastDue(state.today) },
@@ -83,7 +91,7 @@ function Pay({ app, bill }) {
         ...accountField(app.view, 'spending', 'Paid With'),
       ]}
       secondary=${html`<button type="button" class="link" onClick=${() => setPart(!part)}>${part ? 'Pay in full' : 'Make a partial payment'}</button>`}
-      onSubmit=${(v) => app.act(v.amount && v.amount < left ? 'Partial payment recorded' : `${bill.name} paid`, 'POST', `bills/${bill.id}/pay`, { amount: left, ...v })} />
+      onSubmit=${(v) => app.act(v.amount && v.amount < left ? 'Partial payment recorded' : `${bill.name} paid`, 'POST', `bills/${bill.id}/pay`, { amount: left, ...v })}>${(v) => { const warning = payingWarning(app.view, v.account_id, part ? parseMoney(v.amount) || 0 : left); return warning && !balanceUnknown(state) && html`<p class="warning" role="status"><${Icon} name="alert" size="16" /><span>${warning}</span></p>`; }}<//>
     <p class="hint">This only records a payment you have made. No money is transferred.</p>`;
 }
 
@@ -161,14 +169,20 @@ function Bills({ app }) {
     <p class="hint">Paying for an item in parts? <button type="button" class="link" onClick=${() => app.open('bill', { bill: { kind: 'installment' } })}>Add an installment</button></p>`;
 }
 
-const Move = ({ app, goal, direction }) => html`
+const Move = ({ app, goal, direction }) => {
+  const wanted = Math.min(goal.still_to_save ?? 0, Math.max(0, app.view.cash));
+  const source = sourceFor(app.view, wanted);
+  const there = app.view.accounts.find((a) => a.id === source);
+  const start = Math.min(wanted, Math.max(0, there ? there.balance : wanted)); // never more than that account has
+  return html`
   <${Facts} facts=${direction === 'in' ? [['Current balance', money(app.view.cash)], ['Planned contribution', money(goal.still_to_save)]] : [['Saved', money(goal.saved)]]} />
-  <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ account_id: [...app.view.accounts].filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance)[0]?.id, amount: direction === 'in' && app.view.cash > 0 ? Math.min(goal.still_to_save, app.view.cash) || undefined : undefined }}
-    fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: true, check: savingProblem(goal, app.view.cash, direction),
+  <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ account_id: source ?? '', amount: direction === 'in' ? start || undefined : undefined }}
+    fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: true, check: savingProblem(goal, app.view, direction),
       warn: (value) => (direction === 'in' ? savingWarning(goal, app.view, value) : '') },
       ...accountField(app.view, 'everyday', direction === 'in' ? 'Take From' : 'Return To')]}
     onSubmit=${(v) => app.act(direction === 'in' ? 'Added to savings' : 'Moved back to cash', 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
   <p class="hint">${direction === 'in' ? 'This amount is set aside and is not counted as an expense.' : 'This amount returns to your current balance.'}</p>`;
+};
 
 const Cycle = ({ app, renew }) => html`<${Form} initial=${renew ? { ...app.state.settings, cycle_start: app.state.today, cycle_end: addDays(app.state.today, daysBetween(app.state.settings.cycle_start, app.state.settings.cycle_end)) } : app.state.settings} submit="Save Changes"
   fields=${[

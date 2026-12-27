@@ -19,7 +19,7 @@ async function api(method, path, body, headers = {}) {
   const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', cookie, ...headers }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
   return { status: response.status, data: await response.json(), session: response.headers.get('set-cookie')?.split(';')[0] };
 }
-const signUp = (username) => api('POST', '/api/signup', { username, email: `${username}@example.com`, password: PASSWORD });
+const signUp = (username) => api('POST', '/api/signup', { first_name: 'Test', username, email: `${username}@example.com`, password: PASSWORD });
 const state = async () => (await api('GET', '/api/state')).data.state;
 const spend = (amount, headers) => api('POST', '/api/transactions', { type: 'expense', amount, date: '2026-01-14' }, headers);
 const send = (...args) => createPush({ projectId: 'montra-test', call: google.call })(...args);

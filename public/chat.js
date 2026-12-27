@@ -1,7 +1,7 @@
 // The assistant's conversation and what sits beside it.
 import { html, useEffect, useRef, useState } from './react.js';
 import { Badge, Facts, Icon } from './ui.js';
-import { allowed, answer, fromSuggestion, suggestions } from './assistant.js';
+import { allowed, answer, fromSuggestion, suggestions, examples } from './assistant.js';
 import { Mark } from './brand.js';
 import { cover, money, moneyInput, parseMoney, shortDate, symbol } from './format.js';
 import { purchase } from './money.js';
@@ -72,7 +72,6 @@ function Reply({ app, message, update }) {
   </li>`;
 }
 
-const EXAMPLES = ['I spent ₱250 on food today', 'Can I afford a ₱7,000 purchase?', 'Help me save ₱5,000 this month', 'What bills are coming up?'];
 
 const add = ({ setChat }, question, reply) => setChat((old) => [...old, { from: 'you', text: question }, { from: 'montra', ...reply }].slice(-60));
 
@@ -90,7 +89,7 @@ export function Chat({ app }) {
     <div class="talk">
       ${!chat.length && html`<div class="hello"><h2>What do you want to do?</h2>
         ${view.safe >= 0 && !balanceUnknown(app.state) && html`<p>You can spend ${money(view.safe)} until ${shortDate(view.until)}.</p>`}
-        <ul>${EXAMPLES.map((example) => html`<li key=${example}><button type="button" onClick=${() => send(example)}>${example}</button></li>`)}</ul></div>`}
+        <ul>${examples(app.state.settings.currency).map((example) => html`<li key=${example}><button type="button" onClick=${() => send(example)}>${example}</button></li>`)}</ul></div>`}
       <ol class="messages" aria-live="polite">${chat.map((m, i) => (m.from === 'you'
         ? html`<li class="you" key=${i}><span class="sr">You: </span>${cover(m.text)}</li>`
         : html`<${Reply} key=${i} app=${app} message=${m} update=${(change) => setChat((old) => old.map((x, n) => (n === i ? { ...x, ...change } : x)))} />`))}</ol>

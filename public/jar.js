@@ -5,6 +5,7 @@ import { Coin } from './brand.js';
 import { addDays, addMonths, startOfWeek } from './dates.js';
 import { fullDate, longDate, money, shortDate, symbol } from './format.js';
 import { JAR_AMOUNTS, jarBy } from './money.js';
+import { sourceFor, sourceProblem } from './checks.js';
 import { monthGrid } from './calendar-data.js';
 import { accountField } from './accounts-page.js';
 
@@ -12,7 +13,7 @@ import { accountField } from './accounts-page.js';
 const amountsFor = (jar) => (jar && !JAR_AMOUNTS.includes(jar.jar_amount) ? [jar.jar_amount, ...JAR_AMOUNTS] : JAR_AMOUNTS).map((n) => [n, peso(n)]);
 const peso = (centavos) => `${symbol()}${(centavos / 100).toLocaleString('en-PH')}`; // the choices are never hidden
 const everyDay = (jar) => (jar.jar_every === 'week' ? 'a week' : 'a day');
-const biggest = (view) => view.accounts.filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance)[0]?.id ?? null;
+const biggest = (view) => sourceFor(view, view.jar?.jar_amount); // an account that has enough
 
 /** Drops one coin, from whichever everyday account holds the most unless another is given. */
 export const dropCoin = (app, date = app.state.today, account = biggest(app.view)) =>
@@ -118,7 +119,7 @@ export function JarPage({ app }) {
           <${Pick} legend="How much each time?" name="jar-now-amount" value=${jar.jar_amount} busy=${busy} options=${amountsFor(jar)} onPick=${(amount) => plan({ amount })} />
           <${Pick} legend="How often?" name="jar-now-every" two value=${jar.jar_every} busy=${busy} options=${[['day', 'Every day'], ['week', 'Every week']]} onPick=${(every) => plan({ every })} />
           <button type="button" class="add with-icon jar-drop" disabled=${busy} onClick=${drop}><${Icon} name="plus" size="18" />Drop ${money(jar.jar_amount)}${jar.done ? ' More' : ''}</button>
-          <div class="jar-foot">${sources.length > 1 && html`<label class="jar-from">Take from <span class="select"><select value=${account ?? ''} onChange=${(e) => setAccount(Number(e.target.value))}>${sources.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}, ${money(a.balance)}</option>`)}</select><${Icon} name="down" size="18" /></span></label>`}
+          <div class="jar-foot">${sources.length > 1 && html`<label class="jar-from">Take from <span class="select"><select value=${account ?? ''} onChange=${(e) => setAccount(Number(e.target.value) || null)}>${account === null && html`<option value="">Not in an account, ${money(view.loose)}</option>`}${sources.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}, ${money(a.balance)}</option>`)}</select><${Icon} name="down" size="18" /></span></label>`}
             ${jar.saved > 0 && html`<button type="button" class="link" onClick=${() => app.open('move', { goal: jar, direction: 'out' })}>Take Money Out</button>`}</div></div></section>
       <${Section} title="Your Possible Savings"><dl class="jar-could">${[monthEnd, year].map((date) => html`<div key=${date}><dt>By ${fullDate(date)}</dt><dd class="num">${money(jarBy(state, jar, date).total)}</dd></div>`)}</dl>
         <p class="hint">If you drop ${money(jar.jar_amount)} ${everyDay(jar)} and do not miss one.</p><//></div>
@@ -137,7 +138,7 @@ export function JarDay({ app, date }) {
   // Once part of it was taken out, the day can no longer be undone as a whole.
   const whole = amount > 0 && amount === app.state.moves.filter((m) => m.goal_id === jar.id && m.date === date && m.amount > 0).reduce((n, m) => n + m.amount, 0);
   return html`<${Facts} facts=${[['Saved on this day', money(amount)]]} />
-    <${Form} submit=${`Drop ${money(jar.jar_amount)}`} initial=${{ account_id: biggest(app.view) }} fields=${accountField(app.view, 'everyday', 'Take From')}
+    <${Form} submit=${`Drop ${money(jar.jar_amount)}`} initial=${{ account_id: biggest(app.view) ?? '' }} fields=${accountField(app.view, 'everyday', 'Take From', { check: (id) => sourceProblem(app.view, id, jar.jar_amount) })}
       onSubmit=${(v) => app.act(`${money(jar.jar_amount)} dropped in your jar`, 'POST', 'jar/drop', { date, account_id: v.account_id ?? null })}
       secondary=${whole && html`<button type="button" class="link" onClick=${() => app.act('Taken back out of your jar', 'POST', 'jar/take-back', { date }).catch((error) => app.say(error.message))}>Take Back ${money(amount)}</button>`} />`;
 }

@@ -30,6 +30,7 @@ function money(value, field = 'amount') {
   }
   return value;
 }
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const optionalMoney = (value, field) => (value == null || value === 0 ? null : money(value, field));
 
 function text(value, field, max = 60) {
@@ -205,6 +206,13 @@ export function createBudget(db, today) {
     if ('preferences' in input) {
       const preferences = input.preferences;
       if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) throw new InputError('Those preferences are not valid.');
+      if ('commute_fare' in preferences) optionalMoney(preferences.commute_fare, 'commute_fare');
+      for (const name of ['commute_minutes', 'ride_minutes', 'late_trips']) {
+        const value = preferences[name];
+        if (value != null && (!Number.isInteger(value) || value < 0 || value > 10_000)) throw wrong(name, 'Enter a whole number, 0 or more.');
+      }
+      if ('meals' in preferences) optionalText(preferences.meals, 'meals', 60);
+      if ('commute_name' in preferences) optionalText(preferences.commute_name, 'commute_name', 30);
       const json = JSON.stringify({ ...JSON.parse(next.preferences), ...preferences });
       if (json.length > 4000) throw new InputError('Those preferences are too long.');
       next.preferences = json;
@@ -237,6 +245,7 @@ export function createBudget(db, today) {
     if (!Array.isArray(input.categories) || !Array.isArray(input.goals) || input.categories.length + input.goals.length > 200) {
       throw new InputError('Those plan changes are not valid.');
     }
+    if (![...input.categories, ...input.goals].every(isObject)) throw new InputError('Those plan changes are not valid.');
     for (const { id, plan } of input.categories) {
       find('categories', id, 'category');
       run('UPDATE categories SET plan = ? WHERE id = ?', optionalMoney(plan, 'plan'), id);
@@ -295,12 +304,31 @@ export function createBudget(db, today) {
     const bill = old.bill_id && one('SELECT * FROM bills WHERE id = ? AND due_date = ? AND paid = 0', old.bill_id, old.bill_due);
     if (bill && values[1] > amountDue(bill) - paidTowards(billState(), bill) + old.amount) throw wrong('amount', 'That’s more than what’s left to pay.');
     run('UPDATE transactions SET type = ?, amount = ?, date = ?, note = ?, category_id = ?, account_id = ? WHERE id = ?', ...values, id);
-    settleBill(old.bill_id, old.bill_due);
+    settleBill(old.bill_id, old.bill_due, old.amount - values[1]);
   }
   function deleteTransaction(id) {
     const entry = find('transactions', id, 'transaction');
     run('DELETE FROM transactions WHERE id = ?', id);
-    settleBill(entry.bill_id, entry.bill_due);
+    settleBill(entry.bill_id, entry.bill_due, entry.amount);
+  }
+
+  // ---------- Money can only leave a place that has it ----------
+
+  /** For moving money into savings: the place it comes from must hold that much. */
+  function mustHold(id, amount) {
+    if (amount > cashNow()) throw wrong('amount', 'That’s more than your current balance.');
+    const { accounts, loose } = overview(getState());
+    const account = accounts.find((a) => a.id === id);
+    if (account && amount > account.balance) throw wrong('amount', `That’s more than ${account.name} has.`);
+    if (!account && amount > loose && accounts.some((a) => a.use === 'everyday')) throw wrong('amount', 'There isn’t that much outside your accounts. Choose the account it comes from.');
+  }
+  /** For taking something back: no place may end up owing money it has already passed on. */
+  function withoutShortfall(work) {
+    const held = (a) => (a.use === 'savings' ? a.free : a.balance);
+    const before = overview(getState()).accounts;
+    work();
+    const short = overview(getState()).accounts.find((a, i) => a.use !== 'credit' && held(a) < 0 && held(a) < held(before[i]));
+    if (short) throw new InputError(`${short.name} has already used that money, so this can’t be deleted. Delete what came after it first, or record a transfer back.`, 409);
   }
 
   // ---------- Goals ----------
@@ -354,9 +382,10 @@ export function createBudget(db, today) {
     const saved = one('SELECT COALESCE(SUM(amount), 0) AS total FROM goal_moves WHERE goal_id = ?', id).total;
     if (direction === 'out' && amount > saved) throw wrong('amount', 'That’s more than you have saved for this goal.');
     if (direction === 'in' && amount > goal.target - saved) throw wrong('amount', 'That’s more than this goal still needs.');
-    if (direction === 'in' && amount > cashNow()) throw wrong('amount', 'That’s more than your current balance.');
+    const account = accountId(input.account_id, 'everyday');
+    if (direction === 'in') mustHold(account, amount);
     run('INSERT INTO goal_moves (goal_id, amount, date, account_id, kept_in) VALUES (?, ?, ?, ?, ?)',
-      id, direction === 'in' ? amount : -amount, today(), accountId(input.account_id, 'everyday'), goal.account_id);
+      id, direction === 'in' ? amount : -amount, today(), account, goal.account_id);
   }
 
   // ---------- The savings jar ----------
@@ -379,9 +408,10 @@ export function createBudget(db, today) {
   function dropInJar(input) {
     const jar = theJar();
     const on = pastDate(input.date, today());
-    if (jar.jar_amount > cashNow()) throw wrong('amount', 'That’s more than your current balance.');
+    const account = accountId(input.account_id, 'everyday');
+    mustHold(account, jar.jar_amount);
     run('INSERT INTO goal_moves (goal_id, amount, date, account_id, kept_in) VALUES (?, ?, ?, ?, ?)',
-      jar.id, jar.jar_amount, on, accountId(input.account_id, 'everyday'), jar.account_id);
+      jar.id, jar.jar_amount, on, account, jar.account_id);
   }
   /** Removes everything dropped on one day, as if it never happened. */
   function takeBack(input) {
@@ -510,7 +540,7 @@ export function createBudget(db, today) {
   }
   function deleteTransfer(id) {
     find('transfers', id, 'transfer');
-    run('DELETE FROM transfers WHERE id = ?', id);
+    withoutShortfall(() => run('DELETE FROM transfers WHERE id = ?', id));
   }
 
   // ---------- Notes ----------
@@ -548,6 +578,7 @@ export function createBudget(db, today) {
       total = money(input.price, 'price') + fees;
       payments = input.payments;
       if (!Number.isInteger(payments) || payments < 2 || payments > 60) throw wrong('payments', 'Enter 2 to 60 payments.');
+      if (total < payments) throw wrong('price', 'This is too small to split into that many payments.');
       [amount] = splitPayments(total, payments);
       money(amount, 'price');
     } else {
@@ -590,8 +621,12 @@ export function createBudget(db, today) {
     settleBill(id, bill.due_date);
   }
 
-  /** Moves a bill forward once a due date is fully paid, or back if a payment was removed. */
-  function settleBill(id, due) {
+  /**
+   * Moves a bill forward once a due date is fully paid, or back if a payment was removed. `removed` is how much
+   * less was paid. When later due dates are already paid the bill can't move back, so what is missing for the
+   * older date becomes a one-time bill of its own instead of being forgotten.
+   */
+  function settleBill(id, due, removed = 0) {
     const bill = id && one('SELECT * FROM bills WHERE id = ?', id);
     if (!bill || !due) return;
     const paid = paidTowards(billState(), bill, due);
@@ -606,6 +641,11 @@ export function createBudget(db, today) {
     const newer = one('SELECT 1 FROM transactions WHERE bill_id = ? AND bill_due > ?', id, due);
     if (!newer && due <= bill.due_date && paid < amountDue(bill, Math.max(0, bill.payments_made - 1))) {
       run('UPDATE bills SET paid = 0, due_date = ?, payments_made = MAX(0, payments_made - 1) WHERE id = ?', due, id);
+      return;
+    }
+    const missing = Math.min(removed, amountDue(bill, Math.max(0, bill.payments_made - 1)) - paid);
+    if (newer && missing > 0) {
+      run("INSERT INTO bills (name, amount, due_date, due_day, repeats, category_id, kind) VALUES (?, ?, ?, ?, 'never', ?, 'bill')", bill.name, missing, due, dayOf(due), bill.category_id);
     }
   }
 
@@ -613,6 +653,7 @@ export function createBudget(db, today) {
   function setUp(input) {
     const list = (value) => {
       if (value != null && (!Array.isArray(value) || value.length > 40)) throw new InputError('Add up to 40 items at a time.');
+      if (value && !value.every(isObject)) throw new InputError('One of those items is not valid.');
       return value ?? [];
     };
     // The amounts in this form were typed in the currency on screen. It is only offered before there are any records.

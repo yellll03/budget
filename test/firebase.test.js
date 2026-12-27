@@ -40,7 +40,7 @@ async function api(method, path, body, cookie = '') {
   const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', cookie }, body: method === 'GET' ? undefined : JSON.stringify(body) });
   return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
 }
-const signUp = () => api('POST', '/api/signup', { username: 'ana', email: 'ana@example.com', password: PASSWORD });
+const signUp = () => api('POST', '/api/signup', { first_name: 'Test', username: 'ana', email: 'ana@example.com', password: PASSWORD });
 const signIn = (password) => api('POST', '/api/signin', { login: 'ana', password });
 
 async function start(options = {}) {
