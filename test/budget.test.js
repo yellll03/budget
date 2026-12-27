@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openAccounts } from '../src/accounts.js';
 import { nextDue, startOfWeek, todayIn } from '../src/dates.js';
 import { openDatabase } from '../src/db.js';
@@ -27,7 +28,7 @@ async function api(method, path, body, headers = {}) {
   return { status: response.status, data: await response.json(), setCookie, session: setCookie?.split(';')[0] };
 }
 const PASSWORD = 'correct horse battery';
-const signUp = (username, extra) => api('POST', '/api/signup', { username, password: PASSWORD, ...extra });
+const signUp = (username, extra) => api('POST', '/api/signup', { username, email: `${username}@example.com`, password: PASSWORD, ...extra });
 const week = async (date) => (await api('GET', `/api/week${date ? `?date=${date}` : ''}`)).data;
 const spend = (amount, extra = {}) =>
   api('POST', '/api/transactions', { type: 'expense', amount, date: '2026-01-14', category_id: 1, ...extra });
@@ -224,11 +225,11 @@ describe('accounts', () => {
     assert.equal((await api('DELETE', '/api/transactions/1')).status, 404);
   });
   it('signs in and out', async () => {
-    const wrong = await api('POST', '/api/signin', { username: 'tester', password: 'not the password' });
-    const unknown = await api('POST', '/api/signin', { username: 'nobody', password: PASSWORD });
+    const wrong = await api('POST', '/api/signin', { login: 'tester', password: 'not the password' });
+    const unknown = await api('POST', '/api/signin', { login: 'nobody', password: PASSWORD });
     assert.deepEqual([wrong.status, wrong.data], [unknown.status, unknown.data]); // does not reveal who has an account
     const old = cookie;
-    cookie = (await api('POST', '/api/signin', { username: 'TESTER', password: PASSWORD })).session;
+    cookie = (await api('POST', '/api/signin', { login: 'TESTER', password: PASSWORD })).session;
     assert.equal((await api('GET', '/api/week')).status, 200);
     await api('POST', '/api/signout');
     assert.equal((await api('GET', '/api/week')).status, 401);
@@ -237,17 +238,76 @@ describe('accounts', () => {
   });
   it('blocks repeated wrong passwords', async () => {
     let last;
-    for (let i = 0; i < 11; i++) last = await api('POST', '/api/signin', { username: 'tester', password: 'wrong password' });
+    for (let i = 0; i < 11; i++) last = await api('POST', '/api/signin', { login: 'tester', password: 'wrong password' });
     assert.equal(last.status, 429);
   });
-  it('refuses weak passwords, bad usernames and taken names', async () => {
-    assert.equal((await signUp('someone', { password: 'short' })).status, 400);
-    assert.equal((await signUp('../x')).status, 400);
-    assert.equal((await signUp('Tester')).status, 409);
+  it('says what is wrong with each field at once', async () => {
+    const { status, data } = await api('POST', '/api/signup', { email: 'nope', username: 'a!', password: 'short' });
+    assert.equal(status, 400);
+    assert.deepEqual(Object.keys(data.fields), ['email', 'username', 'password']);
+    assert.equal((await api('POST', '/api/signup', { email: 5, username: null })).status, 400);
+  });
+  for (const email of ['plain', '@example.com', 'a@b', 'a b@example.com', 'a@@example.com', 'a..b@example.com', 'a@-bad.com', 'a@example.c0m']) {
+    it(`refuses the email ${email}`, async () => {
+      assert.ok((await signUp('someone', { email })).data.fields.email);
+    });
+  }
+  it('accepts ordinary emails and ignores spaces and capitals around them', async () => {
+    cookie = (await signUp('juan', { email: '  Juan.dela-Cruz+baon@Mail.Example.PH ' })).session;
+    assert.equal((await api('GET', '/api/session')).data.email, 'juan.dela-cruz+baon@mail.example.ph');
+  });
+  for (const password of ['short', 'password123', 'aaaaaaaaaaaa', 'xx-someone-99', '']) {
+    it(`refuses the password "${password}"`, async () => {
+      assert.ok((await signUp('someone', { password })).data.fields.password);
+    });
+  }
+  it('allows one account per username and per email', async () => {
+    const both = await signUp('Tester', { email: 'TESTER@example.com' });
+    assert.equal(both.status, 409);
+    assert.deepEqual(Object.keys(both.data.fields), ['email', 'username']);
+    const twins = await Promise.all([signUp('twin1', { email: 'twin@example.com' }), signUp('twin2', { email: 'twin@example.com' })]);
+    assert.deepEqual(twins.map((r) => r.status).sort(), [200, 409]);
+  });
+  it('signs in with the email too', async () => {
+    cookie = (await api('POST', '/api/signin', { login: ' Tester@Example.com ', password: PASSWORD })).session;
+    assert.equal((await api('GET', '/api/session')).data.username, 'tester');
+  });
+  it('asks for missing sign-in details', async () => {
+    const { status, data } = await api('POST', '/api/signin', {});
+    assert.deepEqual([status, Object.keys(data.fields)], [400, ['login', 'password']]);
+  });
+  it('remembers the device only when asked', async () => {
+    const signIn = (remember) => api('POST', '/api/signin', { login: 'tester', password: PASSWORD, remember });
+    assert.doesNotMatch((await signIn(false)).setCookie, /Max-Age/);
+    assert.match((await signIn(true)).setCookie, /Max-Age=2592000/);
+  });
+  it('changes the email with the right password', async () => {
+    await signUp('another');
+    const change = (email, password = PASSWORD) => api('PUT', '/api/account/email', { email, password });
+    assert.ok((await change('new@example.com', 'wrong one here')).data.fields.password);
+    assert.ok((await change('another@example.com')).data.fields.email);
+    assert.equal((await change('new@example.com')).status, 200);
+    assert.equal((await api('GET', '/api/session')).data.email, 'new@example.com');
+  });
+  it('does not count typing mistakes as sign-ups', async () => {
+    for (let i = 0; i < 15; i++) await signUp('someone', { password: 'short' });
+    assert.equal((await signUp('someone')).status, 200);
+  });
+  it('keeps accounts from version 2, which had no email', async () => {
+    await spend(4500);
+    const old = new DatabaseSync(join(folder, 'accounts.db'));
+    stop();
+    old.exec('DROP INDEX idx_users_email; ALTER TABLE users DROP COLUMN email');
+    old.close();
+    await start();
+    assert.equal((await week()).spent, 4500);
+    assert.equal((await api('GET', '/api/session')).data.email, null);
+    assert.equal((await api('PUT', '/api/account/email', { email: 'late@example.com', password: PASSWORD })).status, 200);
+    assert.equal((await api('POST', '/api/signin', { login: 'late@example.com', password: PASSWORD })).status, 200);
   });
   it('asks for the invite code when one is set', async () => {
     stop();
-    await start({ signupCode: 'merienda' });
+    await start({ inviteCode: 'merienda' });
     assert.equal((await signUp('friend', { code: 'wrong' })).status, 403);
     assert.equal((await signUp('friend', { code: 'merienda' })).status, 200);
   });

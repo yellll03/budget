@@ -5,9 +5,11 @@ import { addDays, daysBetween, isDate, nextDue, startOfWeek } from './dates.js';
 import { inTransaction } from './db.js';
 
 export class InputError extends Error {
-  constructor(message, status = 400) {
+  /** fields says which form fields are wrong: { email: 'Enter your email address.' } */
+  constructor(message, status = 400, fields = undefined) {
     super(message);
     this.status = status;
+    this.fields = fields;
   }
 }
 

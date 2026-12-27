@@ -100,17 +100,19 @@ const readToken = (request) => /(?:^|;\s*)baon_session=([\w-]+)/.exec(request.he
 /**
  * accounts    what openAccounts() returns
  * online      true behind Railway's HTTPS: secure cookies, and trust its X-Real-IP header
- * signupCode  when set, people need this code to create an account
+ * inviteCode  when set, people need this code to create an account; normally empty
  */
-export function createApp({ accounts, online = false, signupCode = '' }) {
+export function createApp({ accounts, online = false, inviteCode = '' }) {
   const routes = buildRoutes();
   const signInLimit = createLimiter(10, 15);
+  const signUpTries = createLimiter(60, 60);
   const signUpLimit = createLimiter(10, 60);
 
-  function setCookie(response, token) {
-    const age = token ? SESSION_DAYS * 86_400 : 0;
+  /** Without `remember`, the cookie has no end date and the browser drops it when it closes. */
+  function setCookie(response, token, remember = true) {
+    const age = !token ? '; Max-Age=0' : remember ? `; Max-Age=${SESSION_DAYS * 86_400}` : '';
     response.setHeader('Set-Cookie',
-      `baon_session=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${online ? '; Secure' : ''}`);
+      `baon_session=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax${age}${online ? '; Secure' : ''}`);
   }
 
   /** The routes that work without being signed in. Returns undefined for any other route. */
@@ -119,17 +121,23 @@ export function createApp({ accounts, online = false, signupCode = '' }) {
     switch (`${request.method} ${path}`) {
       case 'GET /api/session': {
         const user = accounts.userForToken(readToken(request));
-        return { username: user?.username ?? null, needs_code: Boolean(signupCode) };
+        return { username: user?.username ?? null, email: user?.email ?? null, invite_only: Boolean(inviteCode) };
       }
-      case 'POST /api/signup':
+      case 'POST /api/signup': {
+        signUpTries.check(ip);
+        const details = accounts.checkSignUp(body); // typing mistakes don't use up the stricter limit below
+        if (inviteCode && body.code !== inviteCode) {
+          const message = 'That invite code isn’t correct.';
+          throw new InputError(message, 403, { code: message });
+        }
         signUpLimit.check(ip);
-        if (signupCode && body.code !== signupCode) throw new InputError('That invite code is not correct.', 403);
-        setCookie(response, await accounts.signUp(body));
+        setCookie(response, await accounts.createAccount(details));
         return { ok: true };
+      }
       case 'POST /api/signin': {
-        const key = `${ip} ${String(body.username).trim().toLowerCase().slice(0, 30)}`;
+        const key = `${ip} ${String(body.login).trim().toLowerCase().slice(0, 254)}`;
         signInLimit.check(key);
-        setCookie(response, await accounts.signIn(body));
+        setCookie(response, await accounts.signIn(body), body.remember === true);
         signInLimit.clear(key);
         return { ok: true };
       }
@@ -144,10 +152,12 @@ export function createApp({ accounts, online = false, signupCode = '' }) {
 
   async function accountRoute(request, response, path, body, user) {
     const action = `${request.method} ${path}`;
-    if (action !== 'PUT /api/account/password' && action !== 'DELETE /api/account') return undefined;
+    const actions = ['PUT /api/account/password', 'PUT /api/account/email', 'DELETE /api/account'];
+    if (!actions.includes(action)) return undefined;
     const key = `account ${user.id}`;
     signInLimit.check(key);
-    if (request.method === 'PUT') setCookie(response, await accounts.changePassword(user.id, body));
+    if (path === '/api/account/email') await accounts.changeEmail(user.id, body);
+    else if (request.method === 'PUT') setCookie(response, await accounts.changePassword(user.id, body));
     else {
       await accounts.deleteAccount(user.id, body);
       setCookie(response, null);
@@ -191,7 +201,7 @@ export function createApp({ accounts, online = false, signupCode = '' }) {
       const created = request.method === 'POST' && !/\/(moves|pay)$/.test(url.pathname);
       sendJson(response, created ? 201 : 200, result);
     } catch (error) {
-      if (error instanceof InputError) return sendJson(response, error.status, { error: error.message });
+      if (error instanceof InputError) return sendJson(response, error.status, { error: error.message, fields: error.fields });
       if (error instanceof URIError || error.code === 'ERR_INVALID_URL') return sendJson(response, 400, { error: 'Bad address.' });
       console.error(error);
       sendJson(response, 500, { error: 'Something went wrong on the server. Check the terminal for details.' });

@@ -3,6 +3,7 @@
 import {
   api, buildForm, confirmDelete, fullDate, fullWeekday, h, longDate, openForm, peso, shortDate, toast, weekday,
 } from './ui.js';
+import { emailProblem, passwordProblem, passwordRules, usernameProblem } from './rules.js';
 
 const COLOURS = ['#e0761a', '#2f66b5', '#c23a3a', '#7a4fa3', '#2c8c57', '#7b8499', '#1c93a0', '#b8478a', '#8a5a2b', '#5d6f1e'];
 const colour = (categories, id) => COLOURS[categories.findIndex((c) => c.id === id) % COLOURS.length] ?? '#b9c0d2';
@@ -11,10 +12,20 @@ const SAVED_COLOUR = '#ffe89a';
 const view = document.getElementById('view');
 let shownWeek = null; // a date in the week being viewed; null = the current week
 let filters = {};
+let account = {}; // { username, email } of the person signed in
 
 /** Saves something, says so, then redraws the page with fresh numbers. */
 async function save(message, ...request) {
-  const result = await api(...request);
+  let result;
+  try {
+    result = await api(...request);
+  } catch (error) {
+    if (error.status === 401) { // signed out while the page was open
+      document.getElementById('dialog').close();
+      await render();
+    }
+    throw error;
+  }
   toast(message);
   await render();
   return result;
@@ -36,7 +47,7 @@ function entryFields(categories, today, entry = {}) {
 
 /** Income has no category, so hide that field when Income is picked. */
 function linkTypeToCategory(form) {
-  const update = () => { form.elements.category_id.closest('label').hidden = form.elements.type.value === 'income'; };
+  const update = () => { form.elements.category_id.closest('.field').hidden = form.elements.type.value === 'income'; };
   for (const radio of form.elements.type) radio.addEventListener('change', update);
   update();
   return form;
@@ -387,51 +398,102 @@ async function setupPage() {
           onsubmit: (values) => save('Changes saved', 'PUT', 'settings', values),
         }),
         h('h2', { style: 'margin:44px 0 14px' }, 'Your account'),
+        h('p', {}, 'Username: ', h('strong', {}, account.username)),
+        h('p', { style: 'margin-bottom:16px;overflow-wrap:anywhere' }, 'Email: ', account.email ? h('strong', {}, account.email) : 'not added yet'),
         h('div', { class: 'actions' },
+          h('button', { onclick: changeEmail }, account.email ? 'Change email' : 'Add email'),
           h('button', { onclick: changePassword }, 'Change password'),
           h('button', { class: 'quiet', onclick: deleteAccount }, 'Delete account')))));
 }
 
 // ---------- Signing in ----------
 
-const passwordField = (name, label, isNew, hint) => ({
-  name, label, hint, kind: 'password', required: true, wide: true, max: 200,
-  min: isNew ? 10 : null, autocomplete: isNew ? 'new-password' : 'current-password',
+let notice = ''; // shown once above the sign-in form
+
+const currentPassword = (label) => ({
+  name: 'password', label, kind: 'password', required: true, wide: true, max: 200,
+  autocomplete: 'current-password', missing: 'Enter your password.',
 });
 
-function welcomePage(needsCode, creating = false) {
+/** A new password with its live checklist, and a second box to catch typing mistakes. */
+const newPassword = (name, label, person) => [
+  {
+    name, label, kind: 'password', required: true, wide: true, max: 200, autocomplete: 'new-password', missing: 'Enter a password.',
+    check: (value, values) => passwordProblem(value, person(values)),
+    rules: (value, values) => passwordRules(value, person(values)),
+  },
+  {
+    name: 'confirm', label: 'Type it again', kind: 'password', required: true, wide: true, max: 200, autocomplete: 'new-password',
+    missing: 'Type your password again.', check: (value, values) => (value === values[name] ? '' : 'The two passwords don’t match.'),
+  },
+];
+
+const emailField = (value) => ({
+  name: 'email', label: 'Email', kind: 'email', required: true, wide: true, max: 254, value,
+  autocomplete: 'email', missing: 'Enter your email address.', check: emailProblem,
+});
+
+function welcomePage(inviteOnly, creating = false, login = '') {
   const swap = () => {
-    view.replaceChildren(welcomePage(needsCode, !creating));
-    view.querySelector('input').focus();
+    // Carry over what was typed, so nobody has to type it twice.
+    const typed = view.querySelector(creating ? '[name=email]' : '[name=login]').value.trim();
+    view.replaceChildren(welcomePage(inviteOnly, !creating, typed));
+    const inputs = [...view.querySelectorAll('.fields input')];
+    (inputs.find((input) => !input.value) ?? inputs[0]).focus();
   };
+  const enter = async (path, values) => {
+    await api('POST', path, values);
+    shownWeek = null;
+    filters = {};
+    await render();
+  };
+  const message = notice;
+  notice = '';
+
+  const form = creating
+    ? buildForm({
+      submit: 'Create account', busy: 'Creating account…',
+      fields: [
+        emailField(login.includes('@') ? login : ''),
+        {
+          name: 'username', label: 'Username', required: true, wide: true, max: 30, value: login.includes('@') ? '' : login,
+          autocomplete: 'username', missing: 'Choose a username.', check: usernameProblem,
+        },
+        ...newPassword('password', 'Password', (values) => values),
+        ...(inviteOnly ? [{ name: 'code', label: 'Invite code', required: true, wide: true, max: 100 }] : []),
+      ],
+      onsubmit: async ({ confirm, ...values }) => {
+        await enter('signup', values);
+        toast(`Welcome, ${values.username.trim()}. Your account is ready.`);
+      },
+    })
+    : buildForm({
+      submit: 'Sign in', busy: 'Signing in…',
+      fields: [
+        { name: 'login', label: 'Username or email', required: true, wide: true, max: 254, value: login, autocomplete: 'username', missing: 'Enter your username or email.' },
+        currentPassword('Password'),
+        { name: 'remember', label: 'Keep me signed in for 30 days', kind: 'checkbox' },
+      ],
+      onsubmit: (values) => enter('signin', values),
+    });
+
   return h('div', { class: 'welcome' },
     h('section', { class: 'pitch' },
       h('h1', {}, 'Make your baon last the week'),
       h('p', {}, 'Record what you spend and see how much of your allowance is left, after bills and savings.')),
     h('section', { class: 'enter' },
       h('h2', {}, creating ? 'Create an account' : 'Sign in'),
-      buildForm({
-        submit: creating ? 'Create account' : 'Sign in',
-        fields: [
-          { name: 'username', label: 'Username', required: true, wide: true, max: 30, autocomplete: 'username' },
-          passwordField('password', 'Password', creating, creating && 'at least 10 characters'),
-          ...(creating && needsCode ? [{ name: 'code', label: 'Invite code', required: true, wide: true, max: 100 }] : []),
-        ],
-        onsubmit: async (values) => {
-          await api('POST', creating ? 'signup' : 'signin', values);
-          shownWeek = null;
-          filters = {};
-          await render();
-        },
-      }),
-      creating && h('p', { class: 'muted' }, 'Keep your password somewhere safe. Baon has no email on file, so it can’t reset it for you.'),
+      message && h('p', { class: 'notice', role: 'status' }, message),
+      form,
+      creating && h('p', { class: 'muted' }, 'Keep your password somewhere safe. Baon can’t send password reset emails yet.'),
       h('p', {}, creating ? 'Already have an account? ' : 'New here? ',
-        h('button', { class: 'quiet', style: 'padding:0 4px', onclick: swap }, creating ? 'Sign in' : 'Create an account'))));
+        h('button', { type: 'button', class: 'quiet', style: 'padding:0 4px', onclick: swap }, creating ? 'Sign in' : 'Create an account'))));
 }
 
 document.getElementById('sign-out').addEventListener('click', async () => {
   try {
     await api('POST', 'signout');
+    account = {};
     location.hash = '';
     await render();
   } catch (error) {
@@ -442,18 +504,26 @@ document.getElementById('sign-out').addEventListener('click', async () => {
 const changePassword = () => openForm({
   title: 'Change password', submit: 'Change password', message: 'This signs you out on your other devices.',
   fields: [
-    passwordField('password', 'Current password', false),
-    passwordField('new_password', 'New password', true, 'at least 10 characters'),
+    currentPassword('Current password'),
+    ...newPassword('new_password', 'New password', () => ({ username: account.username, email: account.email ?? '' })),
   ],
-  onsubmit: (values) => save('Password changed', 'PUT', 'account/password', values),
+  onsubmit: ({ confirm, ...values }) => save('Password changed', 'PUT', 'account/password', values),
+});
+
+const changeEmail = () => openForm({
+  title: account.email ? 'Change email' : 'Add your email', submit: account.email ? 'Change email' : 'Add email',
+  message: 'You can use your email or your username to sign in.',
+  fields: [emailField(account.email), currentPassword('Your password')],
+  onsubmit: (values) => save(account.email ? 'Email changed' : 'Email added', 'PUT', 'account/email', values),
 });
 
 const deleteAccount = () => openForm({
   title: 'Delete your account?', submit: 'Delete account', buttonClass: 'danger',
   message: 'This erases all your entries, bills and goals. It can’t be undone.',
-  fields: [passwordField('password', 'Your password', false)],
+  fields: [currentPassword('Your password')],
   onsubmit: async (values) => {
     await api('DELETE', 'account', values);
+    account = {};
     location.hash = '';
     toast('Account deleted');
     await render();
@@ -477,7 +547,9 @@ async function render() {
   try {
     const session = await api('GET', 'session');
     signedIn = Boolean(session.username);
-    content = signedIn ? await PAGES[name]() : welcomePage(session.needs_code);
+    if (!signedIn && account.username) notice = 'You’ve been signed out. Sign in again to continue.';
+    account = session;
+    content = signedIn ? await PAGES[name]() : welcomePage(session.invite_only);
   } catch (error) {
     content = h('div', { class: 'page' }, h('p', { class: 'empty' }, error.message),
       h('button', { style: 'margin-top:16px', onclick: render }, 'Try again'));

@@ -8,10 +8,12 @@ import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
+import { emailProblem, passwordProblem, usernameProblem } from '../public/rules.js';
 import { createBudget, InputError } from './budget.js';
 import { openDatabase } from './db.js';
 
-export const SESSION_DAYS = 30;
+export const SESSION_DAYS = 30; // with "Keep me signed in"
+const SHORT_SESSION_DAYS = 1; // without it; the browser also forgets the cookie when it closes
 const DAY = 86_400_000;
 const MAX_OPEN_BUDGETS = 100;
 
@@ -34,21 +36,13 @@ async function passwordMatches(password, stored) {
 // Compared against when a username does not exist, so both cases take equally long.
 const DUMMY = `${'00'.repeat(16)}:${'00'.repeat(32)}`;
 
-function checkUsername(value) {
-  const name = typeof value === 'string' ? value.trim() : '';
-  if (!/^[A-Za-z0-9_.-]{3,30}$/.test(name)) {
-    throw new InputError('Username must be 3 to 30 letters, numbers, dots, dashes or underscores.');
-  }
-  return name;
+/** Collects every problem first, so a form can show them all at once. */
+function refuse(problems, status = 400) {
+  const fields = Object.fromEntries(Object.entries(problems).filter(([, message]) => message));
+  if (Object.keys(fields).length) throw new InputError(Object.values(fields)[0], status, fields);
 }
 
-function checkNewPassword(value) {
-  if (typeof value !== 'string' || value.length < 10) throw new InputError('Password must be at least 10 characters.');
-  if (value.length > 200) throw new InputError('Password can be at most 200 characters.');
-  return value;
-}
-
-const typed = (value) => (typeof value === 'string' ? value.slice(0, 200) : '');
+const typed = (value, max = 200) => (typeof value === 'string' ? value.slice(0, max) : '');
 // Only a hash of the session token is stored, so a leaked database cannot be used to sign in.
 const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 
@@ -60,7 +54,8 @@ export function openAccounts(dataDir, today) {
     CREATE TABLE IF NOT EXISTS users (
       id            INTEGER PRIMARY KEY AUTOINCREMENT, -- never reuses the id of a deleted account
       username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      password_hash TEXT NOT NULL
+      password_hash TEXT NOT NULL,
+      email         TEXT -- empty only for accounts made before version 3
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
@@ -68,6 +63,12 @@ export function openAccounts(dataDir, today) {
       expires_at INTEGER NOT NULL
     );
   `);
+  // Version 2 had no email column. Add it without touching the accounts already there.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((column) => column.name === 'email')) {
+    db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email COLLATE NOCASE)');
+
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
 
@@ -95,55 +96,98 @@ export function openAccounts(dataDir, today) {
 
   // ---------- Sessions ----------
 
-  function startSession(userId) {
+  function startSession(userId, remember = true) {
     run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
     const token = randomBytes(32).toString('base64url');
-    run('INSERT INTO sessions VALUES (?, ?, ?)', tokenHash(token), userId, Date.now() + SESSION_DAYS * DAY);
+    run('INSERT INTO sessions VALUES (?, ?, ?)', tokenHash(token), userId,
+      Date.now() + (remember ? SESSION_DAYS : SHORT_SESSION_DAYS) * DAY);
     return token;
   }
 
   const userForToken = (token) => token ? get(
-    `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.username, u.email FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash(token), Date.now()) : undefined;
 
   const signOut = (token) => { if (token) run('DELETE FROM sessions WHERE token_hash = ?', tokenHash(token)); };
 
   // ---------- Accounts ----------
 
-  async function signUp(input) {
-    const username = checkUsername(input.username);
-    const passwordHash = await hashPassword(checkNewPassword(input.password));
-    if (get('SELECT 1 FROM users WHERE username = ?', username)) throw new InputError('That username is taken.', 409);
+  const emailTaken = (email, exceptId = 0) =>
+    Boolean(get('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND id <> ?', email, exceptId));
+
+  /** Checks a sign-up form without saving anything. Returns the tidied details. */
+  function checkSignUp(input) {
+    const details = {
+      email: typed(input.email, 300).trim().toLowerCase(),
+      username: typed(input.username).trim(),
+      password: typeof input.password === 'string' ? input.password : '',
+    };
+    refuse({
+      email: emailProblem(details.email),
+      username: usernameProblem(details.username),
+      password: passwordProblem(details.password, details),
+    });
+    return details;
+  }
+
+  /** Saves a new account from what checkSignUp() returned, and signs it in. */
+  async function createAccount({ email, username, password }) {
+    const passwordHash = await hashPassword(password);
+    // Checked after the slow hashing, so two sign-ups at once cannot both pass.
+    refuse({
+      email: emailTaken(email) && 'This email already has an account. Sign in instead.',
+      username: get('SELECT 1 FROM users WHERE username = ?', username) && 'That username is taken. Try another one.',
+    }, 409);
     const first = !get('SELECT 1 FROM users');
-    const id = Number(run('INSERT INTO users (username, password_hash) VALUES (?, ?)', username, passwordHash).lastInsertRowid);
+    const id = Number(run('INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)', username, email, passwordHash)
+      .lastInsertRowid);
 
     // Version 1 had no accounts. Give its data to the first account made on the same computer.
     const oldFile = join(dataDir, 'budget.db');
     if (first && existsSync(oldFile)) renameSync(oldFile, budgetFile(id));
+    budgetFor(id); // creates this person's own budget file straight away
     return startSession(id);
   }
 
+  /** Usernames cannot contain @, so a login with one in it must be an email. */
   async function signIn(input) {
-    const user = get('SELECT * FROM users WHERE username = ?', typed(input.username).trim());
-    const matches = await passwordMatches(typed(input.password), user?.password_hash ?? DUMMY);
-    if (!user || !matches) throw new InputError('Wrong username or password.', 401);
-    return startSession(user.id);
+    const login = typed(input.login, 300).trim();
+    const password = typed(input.password);
+    refuse({
+      login: !login && 'Enter your username or email.',
+      password: !password && 'Enter your password.',
+    });
+    const user = get(`SELECT * FROM users WHERE ${login.includes('@') ? 'email' : 'username'} = ? COLLATE NOCASE`, login);
+    const matches = await passwordMatches(password, user?.password_hash ?? DUMMY);
+    // The same message either way, so this form does not reveal who has an account.
+    if (!user || !matches) throw new InputError('That username or email and password don’t match. Check both and try again.', 401);
+    return startSession(user.id, input.remember === true);
   }
 
   async function confirmPassword(userId, password) {
     const user = get('SELECT password_hash FROM users WHERE id = ?', userId);
     if (!user || !(await passwordMatches(typed(password), user.password_hash))) {
-      throw new InputError('Your current password is not correct.', 403);
+      refuse({ password: password ? 'That isn’t your current password.' : 'Enter your current password.' }, 403);
     }
   }
 
   /** Changes the password and signs out every device, then signs this one back in. */
   async function changePassword(userId, input) {
-    const next = checkNewPassword(input.new_password);
+    const next = typeof input.new_password === 'string' ? input.new_password : '';
+    const user = get('SELECT username, email FROM users WHERE id = ?', userId);
+    refuse({ new_password: passwordProblem(next, { username: user.username, email: user.email ?? '' }) });
     await confirmPassword(userId, input.password);
     run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(next), userId);
     run('DELETE FROM sessions WHERE user_id = ?', userId);
     return startSession(userId);
+  }
+
+  async function changeEmail(userId, input) {
+    const email = typed(input.email, 300).trim().toLowerCase();
+    refuse({ email: emailProblem(email) });
+    await confirmPassword(userId, input.password);
+    refuse({ email: emailTaken(email, userId) && 'Another account already uses this email.' }, 409);
+    run('UPDATE users SET email = ? WHERE id = ?', email, userId);
   }
 
   async function deleteAccount(userId, input) {
@@ -158,5 +202,5 @@ export function openAccounts(dataDir, today) {
     db.close();
   }
 
-  return { budgetFor, userForToken, signUp, signIn, signOut, changePassword, deleteAccount, close };
+  return { budgetFor, userForToken, checkSignUp, createAccount, signIn, signOut, changeEmail, changePassword, deleteAccount, close };
 }

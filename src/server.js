@@ -18,7 +18,13 @@ if (online && !env.RAILWAY_VOLUME_MOUNT_PATH) {
 }
 
 const accounts = openAccounts(dataDir, () => todayIn(timeZone));
-const server = createApp({ accounts, online, signupCode: env.SIGNUP_CODE });
+// Anyone can sign up unless INVITE_ONLY is "true", which also needs a SIGNUP_CODE.
+const inviteOnly = env.INVITE_ONLY === 'true';
+if (inviteOnly && !env.SIGNUP_CODE) {
+  console.error('INVITE_ONLY is on, so set SIGNUP_CODE to the code people should type.');
+  process.exit(1);
+}
+const server = createApp({ accounts, online, inviteCode: inviteOnly ? env.SIGNUP_CODE : '' });
 
 server.on('error', (error) => {
   if (error.code !== 'EADDRINUSE') throw error;

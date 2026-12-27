@@ -37,6 +37,7 @@ There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
 | `src/budget.js` | The budgeting rules and database queries |
 | `src/db.js` | The database tables |
 | `src/dates.js` | Week and due date calculations |
+| `public/rules.js` | Email, username and password rules, shared by the page and the server |
 | `public/` | The web page: `app.js` has the pages, `ui.js` the shared helpers |
 | `test/budget.test.js` | Automated tests |
 | `Dockerfile`, `railway.json` | How Railway builds and checks the app |
@@ -55,15 +56,15 @@ The tests use a temporary database, so they never touch your real data.
 2. In a Railway project, create a service from that repository.
 3. Attach a volume to the service, mounted at `/data`. The app refuses to start without one, because Railway erases other files on every deploy.
 4. Generate a domain for the service.
-5. Optional: set `SIGNUP_CODE` so only people with the code can create an account.
+5. Anyone with the link can create an account. To limit sign-ups, set `INVITE_ONLY` to `true` and `SIGNUP_CODE` to a code you give people.
 
 Run only one copy (replica) of the service, because SQLite files belong to one server.
 
 ## Your data
 
-Accounts are in `data/accounts.db`, and each person's budget is a separate file in `data/users/`. To back up, stop the app and copy the `data` folder.
+Accounts (username, email and scrambled password) are in `data/accounts.db`, and each person's budget is a separate file in `data/users/`. To back up, stop the app and copy the `data` folder.
 
-Passwords are stored as salted scrypt hashes, never as text. There is no email on file, so a forgotten password cannot be reset from the app. Whoever runs the server can open the budget files, so tell the people you invite.
+Passwords are stored as salted scrypt hashes, never as text. The app does not send email yet, so it cannot confirm an address or reset a forgotten password. Whoever runs the server can open the budget files, so tell the people you invite.
 
 ## Settings
 
@@ -71,7 +72,8 @@ Set these environment variables if you need them:
 
 - `PORT`: use a port other than 3000
 - `DATA_DIR`: keep the data somewhere else
-- `SIGNUP_CODE`: ask for this code when someone creates an account
+- `INVITE_ONLY`: set to `true` to ask for an invite code at sign-up (off by default)
+- `SIGNUP_CODE`: the invite code, used only when `INVITE_ONLY` is `true`
 - `TIME_ZONE`: decides when a new day starts (default `Asia/Manila`)
 
 The Hanken Grotesk font is included under the SIL Open Font License (`public/fonts/OFL.txt`).
