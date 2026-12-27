@@ -206,7 +206,7 @@ const Note = ({ app, note = {} }) => html`<${Form} initial=${{ color: 'gold', ..
     { name: 'title', label: 'Title', required: true, max: 60 },
     { name: 'body', label: 'Details', kind: 'textarea', max: 500 },
     { name: 'date', label: 'Pin to Date', kind: 'date', hint: 'Leave blank to keep it in your notes list.' },
-    { name: 'color', label: 'Color', kind: 'swatch', options: [['gold', 'Gold'], ['teal', 'Teal'], ['rose', 'Rose'], ['sky', 'Blue']] },
+    { name: 'color', label: 'Color', kind: 'swatch', options: [['gold', 'Yellow'], ['teal', 'Green'], ['rose', 'Rose'], ['sky', 'Blue']] },
   ]}
   onSubmit=${async (v) => { await app.act(note.id ? 'Note saved' : v.date ? `Pinned to ${shortDate(v.date)}` : 'Note saved', note.id ? 'PUT' : 'POST', `notes${note.id ? `/${note.id}` : ''}`, { done: Boolean(note.done), ...v }); if (v.date && app.page === 'calendar') app.setDay(v.date); }}
   remove=${note.id && { what: 'Note', question: `Delete “${note.title}”?`, run: () => app.act('Note deleted', 'DELETE', `notes/${note.id}`) }} />`;

@@ -46,7 +46,7 @@ function Wallet({ app }) {
   if (balanceUnknown(app.state)) {
     return html`<section class="wallet" aria-labelledby="safe"><h2 id="safe">How much do you have right now?</h2>
       <p class="wallet-ask">Tell Montra your current balance and it will show what you can safely spend.</p>
-      <button type="button" class="gold" onClick=${() => app.open('cash')}>Add My Balance</button></section>`;
+      <button type="button" class="invert" onClick=${() => app.open('cash')}>Add My Balance</button></section>`;
   }
   return html`<section class="wallet" aria-labelledby="safe">
     <div class="wallet-head"><h2 id="safe">${short ? 'You are short by' : 'You can spend'}</h2>
@@ -92,7 +92,7 @@ function NextUp({ app }) {
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-/** Everyday spending, bills left out. The current day or week is gold. */
+/** Everyday spending, bills left out. The current day or week is the darkest. */
 function Spending({ app }) {
   const { state } = app;
   const { today } = state;
@@ -163,7 +163,7 @@ export function Home({ app }) {
       <${Spending} app=${app} />
       <${Section} title="Savings Goals" action=${view.goals.length > 0 && html`<button type="button" class="link" onClick=${() => app.go('goals')}>All goals</button>`}>
         ${view.goals.length ? html`<ul class="goals-mini">${view.goals.slice(0, 3).map((g) => html`<li key=${g.id}><div class="line"><${Badge} name=${g.name} /><span class="grow"><strong>${g.name}</strong><small class="num">${money(g.saved)} of ${money(g.target)}</small></span><b class="num">${Math.min(100, Math.floor((g.saved / g.target) * 100))}%</b></div>
-          <${Meter} value=${g.saved} max=${g.target} label=${g.name} tone="gold" /></li>`)}</ul>`
+          <${Meter} value=${g.saved} max=${g.target} label=${g.name} /></li>`)}</ul>`
           : html`<${Empty} title="Save for a trip, an emergency or a gadget." action=${html`<button type="button" class="small" onClick=${() => app.open('goal')}>Add Goal</button>`} />`}
       <//>
       <${CategoryCard} app=${app} />
@@ -324,7 +324,7 @@ function GoalCard({ app, g }) {
     <div class="goal-top"><${Badge} name=${g.name} /><h2 class="grow">${g.name}</h2>
       <button type="button" class="icon-button" aria-label=${`Edit ${g.name}`} onClick=${() => app.open('goal', { goal })}><${Icon} name="edit" size="18" /></button></div>
     <div class="goal-figure"><p><strong class="num">${money(g.saved)}</strong> of ${money(g.target)}</p><span class="num">${percent}%</span></div>
-    <${Meter} value=${g.saved} max=${g.target} label=${g.name} tone="gold" />
+    <${Meter} value=${g.saved} max=${g.target} label=${g.name} />
     ${g.left === 0 ? html`<p class="reached"><${Icon} name="check" size="18" />Goal reached</p>` : html`<p class="goal-plan">${g.plan
       ? html`${money(g.plan)} a month reaches it in <strong>${shortDate(g.finish, true)}</strong>${g.deadline ? (g.late ? html`, <span class="soon">after your ${shortDate(g.deadline, true)} target</span>` : ', in time for your target') : ''}.`
       : html`${g.suggested ? `Save ${money(g.suggested)} a month to reach it by ${shortDate(g.deadline, true)}.` : 'No monthly contribution yet.'} <button type="button" class="link" onClick=${() => app.open('goal', { goal })}>Set Contribution</button>`}</p>`}
