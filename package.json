@@ -1,0 +1,12 @@
+{
+  "name": "baon-budget-tracker",
+  "version": "2.0.0",
+  "description": "A weekly-allowance budget tracker for students, in Philippine pesos",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  }
+}

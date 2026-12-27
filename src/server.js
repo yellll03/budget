@@ -1,0 +1,41 @@
+// Starts the app: npm start
+
+import { fileURLToPath } from 'node:url';
+import { openAccounts } from './accounts.js';
+import { createApp } from './app.js';
+import { todayIn } from './dates.js';
+
+const { env } = process;
+const online = Boolean(env.RAILWAY_ENVIRONMENT_ID); // Railway sets this itself
+const port = Number(env.PORT) || 3000;
+const timeZone = env.TIME_ZONE || 'Asia/Manila';
+const dataDir = env.DATA_DIR || env.RAILWAY_VOLUME_MOUNT_PATH || fileURLToPath(new URL('../data', import.meta.url));
+
+if (online && !env.RAILWAY_VOLUME_MOUNT_PATH) {
+  // Without a volume, Railway erases every file on each deploy.
+  console.error('Attach a volume to this service first, or everyone’s data would be lost on the next deploy.');
+  process.exit(1);
+}
+
+const accounts = openAccounts(dataDir, () => todayIn(timeZone));
+const server = createApp({ accounts, online, signupCode: env.SIGNUP_CODE });
+
+server.on('error', (error) => {
+  if (error.code !== 'EADDRINUSE') throw error;
+  console.error(`Port ${port} is already in use. Close the other program, or set a different PORT.`);
+  process.exit(1);
+});
+
+// Offline, only this computer can connect. Railway needs the app open to its network.
+server.listen(port, online ? '0.0.0.0' : '127.0.0.1', () => {
+  console.log(online ? `Baon is running on port ${port}` : `Baon is running at http://localhost:${port}`);
+  console.log(`Data is saved in ${dataDir}`);
+});
+
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    server.close(() => { accounts.close(); process.exit(0); });
+    server.closeIdleConnections();
+    setTimeout(() => process.exit(0), 5000).unref();
+  });
+}

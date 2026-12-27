@@ -1,0 +1,200 @@
+// Turns HTTP requests into calls on the budget rules, and serves the web page.
+
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SESSION_DAYS } from './accounts.js';
+import { InputError } from './budget.js';
+import { createLimiter } from './limiter.js';
+
+const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+};
+
+function buildRoutes() {
+  // [method, path, handler]. ":id" becomes a number passed as `id`.
+  // `budget` is always the signed-in person's own budget.
+  return [
+    ['GET', '/api/week', ({ budget, query }) => budget.getWeek(query.get('date'))],
+    ['GET', '/api/settings', ({ budget }) => budget.getSettings()],
+    ['PUT', '/api/settings', ({ budget, body }) => budget.updateSettings(body)],
+    ['POST', '/api/allowance', ({ budget }) => budget.receiveAllowance()],
+
+    ['GET', '/api/transactions', ({ budget, query }) => budget.listTransactions(Object.fromEntries(query))],
+    ['POST', '/api/transactions', ({ budget, body }) => budget.saveTransaction(null, body)],
+    ['PUT', '/api/transactions/:id', ({ budget, id, body }) => budget.saveTransaction(id, body)],
+    ['DELETE', '/api/transactions/:id', ({ budget, id }) => budget.deleteTransaction(id)],
+
+    ['GET', '/api/categories', ({ budget }) => budget.listCategories()],
+    ['POST', '/api/categories', ({ budget, body }) => budget.saveCategory(null, body)],
+    ['PUT', '/api/categories/:id', ({ budget, id, body }) => budget.saveCategory(id, body)],
+    ['DELETE', '/api/categories/:id', ({ budget, id }) => budget.deleteCategory(id)],
+
+    ['GET', '/api/goals', ({ budget }) => budget.listGoals()],
+    ['POST', '/api/goals', ({ budget, body }) => budget.saveGoal(null, body)],
+    ['PUT', '/api/goals/:id', ({ budget, id, body }) => budget.saveGoal(id, body)],
+    ['DELETE', '/api/goals/:id', ({ budget, id }) => budget.deleteGoal(id)],
+    ['POST', '/api/goals/:id/moves', ({ budget, id, body }) => budget.moveGoalMoney(id, body)],
+
+    ['GET', '/api/bills', ({ budget }) => budget.listBills()],
+    ['POST', '/api/bills', ({ budget, body }) => budget.saveBill(null, body)],
+    ['PUT', '/api/bills/:id', ({ budget, id, body }) => budget.saveBill(id, body)],
+    ['DELETE', '/api/bills/:id', ({ budget, id }) => budget.deleteBill(id)],
+    ['POST', '/api/bills/:id/pay', ({ budget, id, body }) => budget.payBill(id, body)],
+  ].map(([method, path, handler]) => ({
+    method, handler, pattern: new RegExp(`^${path.replace(':id', '(\\d{1,15})')}$`),
+  }));
+}
+
+async function readJson(request) {
+  // Other websites cannot send this content type here without the browser blocking it.
+  if (!request.headers['content-type']?.startsWith('application/json')) {
+    throw new InputError('Send the request as application/json.', 415);
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 10_000) throw new InputError('That request is too large.', 413);
+    chunks.push(chunk);
+  }
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+  } catch {
+    throw new InputError('The request is not valid JSON.');
+  }
+  if (body === null || typeof body !== 'object') throw new InputError('Send a JSON object.');
+  return body;
+}
+
+function sendJson(response, status, data) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(data ?? { ok: true }));
+}
+
+async function sendFile(response, pathname) {
+  const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
+  if (!file.startsWith(PUBLIC + sep)) throw new InputError('Not found.', 404);
+  let content;
+  try {
+    content = await readFile(file);
+  } catch {
+    throw new InputError('Not found.', 404);
+  }
+  response.writeHead(200, {
+    'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
+    'Cache-Control': 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+  });
+  response.end(content);
+}
+
+const readToken = (request) => /(?:^|;\s*)baon_session=([\w-]+)/.exec(request.headers.cookie ?? '')?.[1];
+
+/**
+ * accounts    what openAccounts() returns
+ * online      true behind Railway's HTTPS: secure cookies, and trust its X-Real-IP header
+ * signupCode  when set, people need this code to create an account
+ */
+export function createApp({ accounts, online = false, signupCode = '' }) {
+  const routes = buildRoutes();
+  const signInLimit = createLimiter(10, 15);
+  const signUpLimit = createLimiter(10, 60);
+
+  function setCookie(response, token) {
+    const age = token ? SESSION_DAYS * 86_400 : 0;
+    response.setHeader('Set-Cookie',
+      `baon_session=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${online ? '; Secure' : ''}`);
+  }
+
+  /** The routes that work without being signed in. Returns undefined for any other route. */
+  async function publicRoute(request, response, path, body) {
+    const ip = (online && request.headers['x-real-ip']) || request.socket.remoteAddress;
+    switch (`${request.method} ${path}`) {
+      case 'GET /api/session': {
+        const user = accounts.userForToken(readToken(request));
+        return { username: user?.username ?? null, needs_code: Boolean(signupCode) };
+      }
+      case 'POST /api/signup':
+        signUpLimit.check(ip);
+        if (signupCode && body.code !== signupCode) throw new InputError('That invite code is not correct.', 403);
+        setCookie(response, await accounts.signUp(body));
+        return { ok: true };
+      case 'POST /api/signin': {
+        const key = `${ip} ${String(body.username).trim().toLowerCase().slice(0, 30)}`;
+        signInLimit.check(key);
+        setCookie(response, await accounts.signIn(body));
+        signInLimit.clear(key);
+        return { ok: true };
+      }
+      case 'POST /api/signout':
+        accounts.signOut(readToken(request));
+        setCookie(response, null);
+        return { ok: true };
+      default:
+        return undefined;
+    }
+  }
+
+  async function accountRoute(request, response, path, body, user) {
+    const action = `${request.method} ${path}`;
+    if (action !== 'PUT /api/account/password' && action !== 'DELETE /api/account') return undefined;
+    const key = `account ${user.id}`;
+    signInLimit.check(key);
+    if (request.method === 'PUT') setCookie(response, await accounts.changePassword(user.id, body));
+    else {
+      await accounts.deleteAccount(user.id, body);
+      setCookie(response, null);
+    }
+    signInLimit.clear(key);
+    return { ok: true };
+  }
+
+  return createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, 'http://localhost');
+      if (online) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      if (url.pathname === '/healthz') return sendJson(response, 200);
+      if (!url.pathname.startsWith('/api/')) {
+        if (request.method !== 'GET') throw new InputError('Not found.', 404);
+        return await sendFile(response, decodeURIComponent(url.pathname));
+      }
+
+      // Browsers name the site a change came from. Refuse changes sent by other sites.
+      const { origin, host } = request.headers;
+      if (request.method !== 'GET' && origin && origin.replace(/^https?:\/\//, '') !== host) {
+        throw new InputError('That request came from another website.', 403);
+      }
+
+      const body = request.method === 'GET' ? {} : await readJson(request);
+      const open = await publicRoute(request, response, url.pathname, body);
+      if (open) return sendJson(response, 200, open);
+
+      const user = accounts.userForToken(readToken(request));
+      if (!user) throw new InputError('Sign in to continue.', 401);
+      const account = await accountRoute(request, response, url.pathname, body, user);
+      if (account) return sendJson(response, 200, account);
+
+      const matches = routes.filter((route) => route.pattern.test(url.pathname));
+      const route = matches.find((candidate) => candidate.method === request.method);
+      if (!route) throw new InputError('Not found.', matches.length ? 405 : 404);
+
+      const id = Number(url.pathname.match(route.pattern)[1]);
+      const budget = accounts.budgetFor(user.id);
+      const result = route.handler({ budget, id, body, query: url.searchParams });
+      const created = request.method === 'POST' && !/\/(moves|pay)$/.test(url.pathname);
+      sendJson(response, created ? 201 : 200, result);
+    } catch (error) {
+      if (error instanceof InputError) return sendJson(response, error.status, { error: error.message });
+      if (error instanceof URIError || error.code === 'ERR_INVALID_URL') return sendJson(response, 400, { error: 'Bad address.' });
+      console.error(error);
+      sendJson(response, 500, { error: 'Something went wrong on the server. Check the terminal for details.' });
+    }
+  });
+}
