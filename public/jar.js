@@ -8,6 +8,8 @@ import { JAR_AMOUNTS, jarBy } from './money.js';
 import { monthGrid } from './calendar-data.js';
 import { accountField } from './accounts-page.js';
 
+/** The usual choices, and the jar's own amount when a change of currency made it something else. */
+const amountsFor = (jar) => (jar && !JAR_AMOUNTS.includes(jar.jar_amount) ? [jar.jar_amount, ...JAR_AMOUNTS] : JAR_AMOUNTS).map((n) => [n, peso(n)]);
 const peso = (centavos) => `${symbol()}${(centavos / 100).toLocaleString('en-PH')}`; // the choices are never hidden
 const everyDay = (jar) => (jar.jar_every === 'week' ? 'a week' : 'a day');
 const biggest = (view) => view.accounts.filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance)[0]?.id ?? null;
@@ -43,7 +45,7 @@ export function JarForm({ app, jar }) {
   const { view, state } = app;
   const [amount, setAmount] = useState(jar?.jar_amount ?? 5000);
   const plan = (v) => ({ jar_amount: amount, jar_every: v.jar_every });
-  return html`<${Pick} legend="How much each time?" name="jar-amount" value=${amount} options=${JAR_AMOUNTS.map((n) => [n, peso(n)])} onPick=${setAmount} />
+  return html`<${Pick} legend="How much each time?" name="jar-amount" value=${amount} options=${amountsFor(jar)} onPick=${setAmount} />
     <${Form} submit=${jar ? 'Save Changes' : 'Start My Jar'} initial=${{ jar_every: jar?.jar_every ?? 'day', account_id: jar ? jar.account_id : state.accounts.find((a) => a.use === 'savings' && a.counted)?.id }}
       fields=${[{ name: 'jar_every', label: 'How often?', kind: 'choice', options: [['day', 'Every day'], ['week', 'Every week']] }, ...accountField(view, 'savings', 'Keep Money In')]}
       onSubmit=${(v) => app.act(jar ? 'Changes saved' : 'Your jar is ready', 'PUT', 'jar', { amount, every: v.jar_every, account_id: v.account_id ?? null })}
@@ -113,7 +115,7 @@ export function JarPage({ app }) {
         <div><div class="jar-head"><div><h2>In Your Jar</h2><p class="figure num" aria-live="polite">${money(jar.saved)}</p>
             <p class="lead">${money(jar.jar_amount)} ${everyDay(jar)}, ${jar.done ? 'done for' : 'not yet'} ${weekly ? 'this week' : 'today'}</p></div>
             <button type="button" class="link" onClick=${() => app.open('jar')}>Settings</button></div>
-          <${Pick} legend="How much each time?" name="jar-now-amount" value=${jar.jar_amount} busy=${busy} options=${JAR_AMOUNTS.map((n) => [n, peso(n)])} onPick=${(amount) => plan({ amount })} />
+          <${Pick} legend="How much each time?" name="jar-now-amount" value=${jar.jar_amount} busy=${busy} options=${amountsFor(jar)} onPick=${(amount) => plan({ amount })} />
           <${Pick} legend="How often?" name="jar-now-every" two value=${jar.jar_every} busy=${busy} options=${[['day', 'Every day'], ['week', 'Every week']]} onPick=${(every) => plan({ every })} />
           <button type="button" class="add with-icon jar-drop" disabled=${busy} onClick=${drop}><${Icon} name="plus" size="18" />Drop ${money(jar.jar_amount)}${jar.done ? ' More' : ''}</button>
           <div class="jar-foot">${sources.length > 1 && html`<label class="jar-from">Take from <span class="select"><select value=${account ?? ''} onChange=${(e) => setAccount(Number(e.target.value))}>${sources.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}, ${money(a.balance)}</option>`)}</select><${Icon} name="down" size="18" /></span></label>`}

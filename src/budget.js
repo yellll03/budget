@@ -2,6 +2,7 @@
 // The arithmetic behind every figure lives in public/money.js.
 
 import { randomBytes } from 'node:crypto';
+import { convert, hasMoney } from './convert.js';
 import { addDays, addMonths, dayOf, isDate, nextDate } from './dates.js';
 import { inTransaction } from './db.js';
 import { JAR_AMOUNTS, amountDue, overview, paidTowards, splitPayments } from '../public/money.js';
@@ -19,7 +20,7 @@ const wrong = (field, message, status = 400) => new InputError(message, status, 
 const MAX_AMOUNT = 100_000_000_00; // 100 million, in centavos
 export const TABLES = ['settings', 'accounts', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves', 'transfers', 'notes']; // parents first
 const CARD_COLORS = ['burgundy', 'navy', 'green', 'plum', 'ink', 'gold'];
-const CURRENCIES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD', 'CAD'];
+export const CURRENCIES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD', 'CAD'];
 
 // ---------- Checking input ----------
 
@@ -87,7 +88,8 @@ export function createBudget(db, today) {
   // ---------- Reading ----------
 
   function getState() {
-    const settings = one('SELECT * FROM settings');
+    const all = (sql) => db.prepare(sql).all().map(({ was, ...row }) => row); // `was` is only for convert.js
+    const { was: _, ...settings } = one('SELECT * FROM settings');
     return {
       today: today(),
       settings: { ...settings, preferences: JSON.parse(settings.preferences) },
@@ -119,11 +121,13 @@ export function createBudget(db, today) {
     try { return work(); } finally { requestId = null; }
   }
 
+  const everything = () => Object.fromEntries(TABLES.map((table) => [table, all(`SELECT * FROM ${table}`)]));
+
   function change(fn) {
     return (...args) => {
       const token = requestId ?? randomBytes(8).toString('hex');
       inTransaction(db, () => {
-        const copy = JSON.stringify(Object.fromEntries(TABLES.map((table) => [table, all(`SELECT * FROM ${table}`)])));
+        const copy = JSON.stringify(everything());
         fn(...args);
         run('DELETE FROM undo');
         run('INSERT INTO undo VALUES (?, ?)', token, copy);
@@ -152,10 +156,32 @@ export function createBudget(db, today) {
 
   // ---------- Settings ----------
 
-  function saveSettings(input) {
+  /**
+   * Changes the currency. Amounts are converted, unless there are none yet or the person says they are
+   * already in the new one (`keep`).
+   */
+  function changeCurrency(to, keep, rates) {
+    const tables = everything();
+    if (to === tables.settings[0].currency) return;
+    if (keep || !hasMoney(tables)) {
+      for (const table of TABLES) if (table !== 'notes') run(`UPDATE ${table} SET was = NULL`);
+      run('UPDATE settings SET currency = ?', to);
+      return;
+    }
+    if (!rates) throw new InputError('Today’s exchange rate can’t be reached, so nothing was changed. Try again in a moment.', 502);
+    const next = convert(tables, to, rates.rate, today());
+    for (const table of TABLES) {
+      next[table].forEach((row, i) => {
+        const changed = Object.keys(row).filter((column) => row[column] !== tables[table][i][column]);
+        if (changed.length) run(`UPDATE ${table} SET ${changed.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`, ...changed.map((column) => row[column]), row.id);
+      });
+    }
+  }
+
+  function saveSettings(input, rates = null) {
+    if ('currency' in input) changeCurrency(oneOf(input.currency, CURRENCIES, 'currency'), input.keep_amounts === true, rates);
     const next = { ...one('SELECT * FROM settings') };
     if ('display_name' in input) next.display_name = optionalText(input.display_name, 'display_name', 40);
-    if ('currency' in input) next.currency = oneOf(input.currency, CURRENCIES, 'currency');
     if ('week_start' in input) next.week_start = oneOf(input.week_start, [0, 1, 2, 3, 4, 5, 6], 'week_start');
     if ('cycle_type' in input) {
       next.cycle_type = oneOf(input.cycle_type, ['weekly', 'semimonthly', 'monthly', 'irregular', 'custom'], 'cycle_type');
@@ -342,7 +368,7 @@ export function createBudget(db, today) {
     return jar;
   }
   function saveJar(input) {
-    const amount = oneOf(input.amount, JAR_AMOUNTS, 'amount');
+    const amount = oneOf(input.amount, [...JAR_AMOUNTS, findJar()?.jar_amount], 'amount'); // a converted jar keeps its own amount
     const every = oneOf(input.every, ['day', 'week'], 'every');
     const kept = accountId(input.account_id, 'savings');
     const target = amount * (every === 'day' ? 365 : 52); // a year of drops
@@ -589,10 +615,13 @@ export function createBudget(db, today) {
       if (value != null && (!Array.isArray(value) || value.length > 40)) throw new InputError('Add up to 40 items at a time.');
       return value ?? [];
     };
+    // The amounts in this form were typed in the currency on screen. It is only offered before there are any records.
+    const { currency, ...settings } = input.settings ?? {};
+    if (currency && !hasMoney(everything())) saveSettings({ currency });
     for (const source of list(input.income)) saveIncome(null, source);
     for (const bill of list(input.bills)) saveBill(null, bill);
     for (const goal of list(input.goals)) saveGoal(null, goal);
-    saveSettings({ ...input.settings, onboarded: true });
+    saveSettings({ ...settings, onboarded: true });
     if (input.cash != null) {
       // `cash` is what the person has today, so running setup again never adds it on top of the old balance.
       if (!Number.isInteger(input.cash) || input.cash < 0) throw wrong('cash', 'Enter a valid amount.');
@@ -604,7 +633,7 @@ export function createBudget(db, today) {
 
   function erase() {
     for (const table of ['notes', 'transfers', 'transactions', 'goal_moves', 'goals', 'bills', 'income', 'categories', 'accounts']) db.exec(`DELETE FROM ${table}`);
-    run("UPDATE settings SET opening_cash = 0, sample = 0, onboarded = 0, cycle_type = 'monthly', cycle_day = 1, preferences = '{}'");
+    run("UPDATE settings SET opening_cash = 0, sample = 0, onboarded = 0, cycle_type = 'monthly', cycle_day = 1, preferences = '{}', was = NULL");
     for (const name of ['Food', 'Transport', 'Health', 'Fun', 'Other']) run('INSERT INTO categories (name) VALUES (?)', name);
   }
 

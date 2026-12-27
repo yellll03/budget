@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SESSION_DAYS } from './accounts.js';
-import { InputError } from './budget.js';
+import { CURRENCIES, InputError } from './budget.js';
 import { createLimiter } from './limiter.js';
 import { emailProblem } from '../public/rules.js';
 
@@ -25,7 +25,7 @@ function buildRoutes() {
   return [
     ['GET', '/api/state', ({ budget }) => budget.getState()],
     ['POST', '/api/undo', ({ budget, body }) => budget.undo(body)],
-    ['PUT', '/api/settings', ({ budget, body }) => budget.saveSettings(body)],
+    ['PUT', '/api/settings', ({ budget, body, rates }) => budget.saveSettings(body, rates)],
     ['PUT', '/api/plans', ({ budget, body }) => budget.savePlans(body)],
     ['POST', '/api/setup', ({ budget, body }) => budget.setUp(body)],
     ['POST', '/api/sample', ({ budget }) => budget.loadSample()],
@@ -132,9 +132,10 @@ const readToken = (request) => [COOKIE, OLD_COOKIE]
  * online      true behind Railway's HTTPS: secure cookies, and trust its X-Real-IP header
  * inviteCode  when set, people need this code to create an account; normally empty
  * firebase    what createFirebase() returns, or null: then there is no Google button and no reset email
+ * getRates    what createRates() returns, or null: then amounts can't be converted
  * reminders   { settings, send }, or null: then reminders can't be turned on
  */
-export function createApp({ accounts, online = false, inviteCode = '', firebase = null, reminders = null }) {
+export function createApp({ accounts, online = false, inviteCode = '', firebase = null, reminders = null, getRates = null }) {
   const extraPolicy = firebase ? googlePolicy(firebase.settings.projectId) : '';
   const routes = buildRoutes();
   const signInLimit = createLimiter(10, 15);
@@ -289,13 +290,19 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
       const device = await deviceRoute(request, url.pathname, body, user);
       if (device) return sendJson(response, 200, device);
 
+      if (request.method === 'GET' && url.pathname === '/api/rates') {
+        const found = await getRates?.();
+        return sendJson(response, 200, found ? { date: found.date, per: Object.fromEntries(CURRENCIES.map((code) => [code, found.rate('PHP', code)])) } : { per: null });
+      }
+
       const matches = routes.filter((route) => route.pattern.test(url.pathname));
       const route = matches.find((candidate) => candidate.method === request.method);
       if (!route) throw new InputError('Not found.', matches.length ? 405 : 404);
 
       const id = Number(url.pathname.match(route.pattern)[1]);
+      const rates = url.pathname === '/api/settings' && 'currency' in body ? await getRates?.() : null; // looked up before the records are opened
       const result = await accounts.withBudget(user.id, (budget) => {
-        const run = () => route.handler({ budget, id, body, query: url.searchParams });
+        const run = () => route.handler({ budget, id, body, rates, query: url.searchParams });
         return request.method === 'GET' || url.pathname === '/api/undo' ? run() : budget.once(request.headers['x-request-id'], run);
       });
       sendJson(response, 200, result);

@@ -40,6 +40,7 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `src/app.js` | Matches each web address to an action |
 | `src/accounts.js` | Accounts, passwords and sign-in sessions |
 | `src/firebase.js` | Checks Google sign-ins and sends reset emails |
+| `src/convert.js`, `src/rates.js` | Converts every amount when the currency changes, with daily rates |
 | `src/cloud.js` | Keeps records in Firestore |
 | `src/google.js` | Signs the server in to Google with its key |
 | `src/reminders.js`, `public/reminders.js`, `public/firebase-messaging-sw.js` | Decides, sends and shows reminders |

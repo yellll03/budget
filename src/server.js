@@ -7,6 +7,7 @@ import { createCloud } from './cloud.js';
 import { todayIn } from './dates.js';
 import { createFirebase } from './firebase.js';
 import { createGoogle, readServiceAccount } from './google.js';
+import { createRates } from './rates.js';
 import { createPush, createReminders } from './reminders.js';
 
 const { env } = process;
@@ -48,7 +49,7 @@ const firebase = env.FIREBASE_API_KEY && env.FIREBASE_PROJECT_ID
 const [apiKey, appId, vapidKey] = [env.FIREBASE_API_KEY, env.FIREBASE_APP_ID, env.FIREBASE_VAPID_KEY].map((value) => value?.trim());
 const reminders = google && firebase && appId && vapidKey
   ? { settings: { apiKey, projectId: google.projectId, appId, messagingSenderId: appId.split(':')[1], vapidKey }, send: createPush(google) } : null;
-const server = createApp({ accounts, online, inviteCode: inviteOnly ? env.SIGNUP_CODE : '', firebase, reminders });
+const server = createApp({ accounts, online, inviteCode: inviteOnly ? env.SIGNUP_CODE : '', firebase, reminders, getRates: createRates() });
 if (reminders) createReminders({ accounts, send: reminders.send, today, timeZone }).start();
 
 server.on('error', (error) => {

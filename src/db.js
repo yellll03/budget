@@ -64,7 +64,7 @@ const SCHEMA = `
 
 const STARTER_CATEGORIES = ['Food', 'Transport', 'School', 'Load and data', 'Fun', 'Other'];
 
-export const VERSION = 7;
+export const VERSION = 8;
 
 const MONTRA = `
   ALTER TABLE categories RENAME COLUMN weekly_limit TO plan;
@@ -163,6 +163,10 @@ const CARDS = `
   ALTER TABLE goals ADD COLUMN jar_every TEXT CHECK (jar_every IN ('day', 'week'));
 `;
 
+// What an amount was before its currency was changed (convert.js).
+const CURRENCY = ['settings', 'accounts', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves', 'transfers']
+  .map((table) => `ALTER TABLE ${table} ADD COLUMN was TEXT;`).join('\n');
+
 function upgradeToMontra(db, today) {
   const old = db.prepare('SELECT weekly_allowance, week_start FROM settings').get();
   const used = old.weekly_allowance != null || Boolean(db.prepare(`
@@ -209,7 +213,8 @@ export function openDatabase(file, today) {
     }
     if (version < 5) db.exec(NOTES);
     if (version < 6) db.exec(ACCOUNTS);
-    db.exec(CARDS);
+    if (version < 7) db.exec(CARDS);
+    db.exec(CURRENCY);
     if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('The upgrade left records without an account.');
     db.exec(`PRAGMA user_version = ${VERSION}`);
   });

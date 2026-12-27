@@ -248,7 +248,7 @@ export function Welcome({ app }) {
     ['Set up your profile', 'This is how Montra will address you and show your money.', html`
       <${Form} submit="Continue" initial=${{ display_name: state.settings.display_name, currency: state.settings.currency, ...data.basics }} fields=${[
         { name: 'display_name', label: 'Display Name', max: 40, autocomplete: 'given-name' },
-        { name: 'currency', label: 'Currency', kind: 'select', quiet: true, options: CURRENCY },
+        ...(hasRecords(state) ? [] : [{ name: 'currency', label: 'Currency', kind: 'select', quiet: true, options: CURRENCY }]), // later on, Profile converts it
       ]} onSubmit=${(basics) => next({ basics })} />
       ${!state.bills.length && !state.goals.length && !state.transactions.length && html`<p class="hint">Just exploring? <button type="button" class="link" disabled=${working} onClick=${() => run(async () => { await api('POST', 'sample'); sessionStorage.removeItem(DRAFT); app.go('home'); await app.reload(); })}>Use sample data</button></p>`}`],
     ['What is your main source of income?', 'You can add more sources later.', html`<${Form} submit="Continue" initial=${{ repeats: 'monthly', ...data.income }} secondary=${skip('income')} fields=${[
@@ -286,17 +286,41 @@ export function Welcome({ app }) {
       ${failure && html`<p class="error" role="alert">${failure}</p>`}
       ${step > 0 && html`<button type="button" class="link back" onClick=${() => setStep(step - 1)}>Back</button>`}</main></div></div>`;
 }
+const hasRecords = (state) => [state.transactions, state.bills, state.income, state.goals, state.accounts].some((list) => list.length) || state.settings.opening_cash !== 0;
 const CURRENCY = [['PHP', 'Philippine peso (₱)'], ['USD', 'US dollar ($)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['JPY', 'Japanese yen (¥)'], ['SGD', 'Singapore dollar ($)'], ['AUD', 'Australian dollar ($)'], ['CAD', 'Canadian dollar ($)']];
 
 // ---------- Account changes, opened from Profile ----------
 
+const inCurrency = (centavos, code) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' }).format(centavos / 100);
+
+/** Every amount is converted, with today's rate on show before anything changes. */
+function CurrencySheet({ app, close }) {
+  const { settings } = app.state;
+  const [rates, setRates] = useState(null);
+  useEffect(() => { api('GET', 'rates').then(setRates, () => setRates({ per: null })); }, []);
+  const from = settings.currency;
+  const some = hasRecords(app.state);
+  const example = from === 'JPY' ? 100000 : from === 'PHP' ? 10000 : 100;
+  const worth = (to) => inCurrency(Math.round((example * rates.per[to]) / rates.per[from]), to);
+  return html`<${Sheet} title="Currency" onClose=${close}><${Form} submit="Save" initial=${{ currency: from }} fields=${[
+    { name: 'currency', label: 'Currency', kind: 'select', quiet: true, options: CURRENCY },
+    ...(some ? [{ name: 'keep_amounts', label: 'My amounts are already in this currency. Only change the symbol.', kind: 'checkbox', show: (v) => v.currency !== from }] : []),
+  ]} onSubmit=${async (v) => {
+    if (v.currency === from) { close(); return; }
+    await app.act(some && !v.keep_amounts ? 'Amounts converted' : 'Currency changed', 'PUT', 'settings', { currency: v.currency, keep_amounts: Boolean(v.keep_amounts) });
+    close();
+  }}>${(v) => some && v.currency !== from && !v.keep_amounts && html`<p class="forecast" role="status">${!rates ? 'Checking today’s rate…'
+    : !rates.per ? 'Today’s rate can’t be reached. Try again in a moment.'
+      : html`All your amounts will be converted. <strong>${inCurrency(example, from)}</strong> is about <strong>${worth(v.currency)}</strong>, using the rate from ${fullDate(rates.date)}.`}</p>`}<//><//>`;
+}
+
 export function AccountSheet({ app, name, close }) {
+  if (name === 'currency') return html`<${CurrencySheet} app=${app} close=${close} />`;
   const { session, state } = app;
   const person = () => ({ username: session.username, email: session.email ?? '' });
   const done = async (message) => { close(); await app.refreshSession(); app.say(message); };
   const forms = {
     name: ['Display Name', { submit: 'Save', initial: { display_name: state.settings.display_name }, fields: [{ name: 'display_name', label: 'Display Name', max: 40 }], onSubmit: async (v) => { await app.act('Name saved', 'PUT', 'settings', v); close(); } }],
-    currency: ['Currency', { submit: 'Save', initial: { currency: state.settings.currency }, fields: [{ name: 'currency', label: 'Currency', kind: 'select', quiet: true, options: CURRENCY }], onSubmit: async (v) => { await app.act('Currency changed', 'PUT', 'settings', v); close(); } }],
     email: [session.email ? 'Change Email Address' : 'Add Email Address', { submit: 'Save', initial: { email: session.email }, fields: [email, current('Current Password')], onSubmit: async (v) => { await api('PUT', 'account/email', v); await done('Email saved'); } }],
     password: ['Change Password', {
       submit: 'Change Password', fields: [current('Current Password'), fresh('new_password', 'New Password', person),
