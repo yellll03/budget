@@ -119,7 +119,7 @@ describe('without Firebase', () => {
     assert.equal((await api('GET', '/api/session')).data.firebase, null);
     for (const path of ['google', 'forgot', 'reset', 'reset/check']) assert.equal((await api('POST', `/api/${path}`, { email: 'ana@example.com' })).status, 401);
     const page = await fetch(base);
-    assert.doesNotMatch(page.headers.get('content-security-policy'), /google/);
+    assert.doesNotMatch(page.headers.get('content-security-policy'), /google/); // only Google's icon may come from outside
   });
   it('says whether a username is taken', async () => {
     await signUp();

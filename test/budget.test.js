@@ -634,6 +634,11 @@ describe('accounts', () => {
       assert.ok((await signUp('someone', { password })).data.fields.password);
     });
   }
+  it('greets a new person by the name they gave', async () => {
+    const { session } = await signUp('ana', { first_name: ' Ana ', last_name: 'Reyes' });
+    const { data } = await api('GET', '/api/state', undefined, { cookie: session });
+    assert.equal(data.state.settings.display_name, 'Ana Reyes');
+  });
   it('allows one account per username and per email', async () => {
     const both = await signUp('Tester', { email: 'TESTER@example.com' });
     assert.equal(both.status, 409);

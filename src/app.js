@@ -1,6 +1,7 @@
 // Turns HTTP requests into calls on the budget rules, and serves the web page.
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
@@ -64,6 +65,13 @@ function buildRoutes() {
   }));
 }
 
+/** Changes whenever a file the browser loads does, so an open tab can tell that it is out of date. */
+const VERSION = (() => {
+  const hash = createHash('sha256');
+  for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) if (entry.isFile()) hash.update(entry.name).update(readFileSync(join(entry.parentPath, entry.name)));
+  return hash.digest('hex').slice(0, 12);
+})();
+
 async function readJson(request) {
   // Other websites cannot send this content type here without the browser blocking it.
   if (!request.headers['content-type']?.startsWith('application/json')) {
@@ -108,7 +116,7 @@ async function sendFile(response, pathname, extraPolicy = '') {
     'Cache-Control': 'no-cache',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" + extraPolicy,
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" + extraPolicy,
   });
   response.end(content);
 }
@@ -153,7 +161,7 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
     switch (`${request.method} ${path}`) {
       case 'GET /api/session': {
         const user = accounts.userForToken(readToken(request));
-        return { username: user?.username ?? null, email: user?.email ?? null, google: Boolean(user?.google_id), invite_only: Boolean(inviteCode), firebase: firebase?.settings ?? null, reminders: reminders?.settings ?? null };
+        return { username: user?.username ?? null, email: user?.email ?? null, google: Boolean(user?.google_id), invite_only: Boolean(inviteCode), firebase: firebase?.settings ?? null, reminders: reminders?.settings ?? null, version: VERSION };
       }
       case 'POST /api/signup': {
         signUpTries.check(ip);

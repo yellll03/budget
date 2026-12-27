@@ -47,11 +47,18 @@ const googleProblem = (error) => ({
   'auth/operation-not-allowed': 'Google sign-in is not turned on yet.',
 }[error.code] ?? (error.code ? 'Google sign-in did not finish. Try again.' : error.message));
 
-function GoogleButton({ firebase, onEnter, onConnect }) {
+// Google's own icon, from Google's own address: the one its sign-in kit uses. Without a connection the button is text only.
+const GOOGLE_ICON = 'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg';
+
+/** Shown even before Firebase is set up; until then, pressing it says so. */
+function GoogleButton({ firebase, label, onEnter, onConnect }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  useEffect(() => { loadGoogle(firebase).catch(() => {}); }, []);
+  const [soon, setSoon] = useState(false);
+  const [icon, setIcon] = useState(true);
+  useEffect(() => { if (firebase) loadGoogle(firebase).catch(() => {}); }, []);
   const start = async () => {
+    if (!firebase) { setSoon(true); return; }
     setBusy(true); setFailure('');
     let token;
     try {
@@ -63,8 +70,9 @@ function GoogleButton({ firebase, onEnter, onConnect }) {
       setFailure(googleProblem(error)); setBusy(false);
     }
   };
-  return html`<div class="google"><button type="button" disabled=${busy} onClick=${start}>${busy ? 'Waiting for Google…' : 'Continue With Google'}</button>
-    ${failure && html`<p class="error" role="alert"><${Icon} name="alert" size="16" /><span>${failure}</span></p>`}<p class="or" aria-hidden="true"><span>or</span></p></div>`;
+  return html`<div class="google"><p class="or" aria-hidden="true"><span>${label}</span></p><button type="button" disabled=${busy} onClick=${start}>${icon && html`<img src=${GOOGLE_ICON} alt="" width="20" height="20" referrerPolicy="no-referrer" onError=${() => setIcon(false)} />`}${busy ? 'Waiting for Google…' : 'Continue With Google'}</button>
+    ${soon && html`<p class="hint" role="status">Google sign-in is coming soon. For now, use the form above.</p>`}
+    ${failure && html`<p class="error" role="alert"><${Icon} name="alert" size="16" /><span>${failure}</span></p>`}</div>`;
 }
 
 /** The code in a password reset link, such as /?mode=resetPassword&oobCode=abc */
@@ -82,10 +90,10 @@ function Reset({ code, onDone, onAgain }) {
 
 const usernameFree = async (value) => ((await api('POST', 'username', { username: value })).taken ? 'This username is already taken.' : '');
 
-const Frame = ({ title, children }) => html`<div class="entry">
+const Frame = ({ title, lead, children }) => html`<div class="entry">
   <aside class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p>
     <div class="entry-example"><h2>No choosing between living today and saving for tomorrow.</h2><p class="entry-line">Pay the bills, buy the treat, keep the savings. That’s our Montra.</p><${Statement} rows=${EXAMPLE} /><p>Example amounts</p></div></aside>
-  <main class="entry-form"><h1>${title}</h1>${children}</main></div>`;
+  <main class="entry-form"><header><h1>${title}</h1>${lead && html`<p class="swap">${lead}</p>`}</header>${children}</main></div>`;
 
 export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
   const [code] = useState(resetCode);
@@ -94,12 +102,12 @@ export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
   const [sent, setSent] = useState('');
   const [connect, setConnect] = useState(null);
   const [typed, setTyped] = useState('');
-  const swap = (next) => { setTyped(document.querySelector('.entry-form form input')?.value.trim() ?? ''); setMode(next); };
+  const swap = (next) => { setTyped(document.querySelector('.entry-form :is([name=login], [name=email])')?.value.trim() ?? ''); setMode(next); };
   const heading = useRef(true);
   useEffect(() => { if (heading.current) heading.current = false; else document.querySelector('.entry-form input')?.focus(); }, [mode]);
 
   const leaveLink = (next) => { window.history.replaceState(null, '', window.location.pathname); setMode(next); };
-  const withGoogle = firebase && html`<${GoogleButton} firebase=${firebase} onEnter=${onEnter} onConnect=${(details) => { setConnect(details); setMode('connect'); }} />`;
+  const withGoogle = (label) => html`<${GoogleButton} label=${label} firebase=${firebase} onEnter=${onEnter} onConnect=${(details) => { setConnect(details); setMode('connect'); }} />`;
 
   if (mode === 'reset') {
     return html`<${Frame} title="New Password"><${Reset} code=${code} onAgain=${() => leaveLink('recover')}
@@ -125,28 +133,28 @@ export function Entry({ onEnter, inviteOnly, notice: message, firebase }) {
       <button type="button" onClick=${() => setMode('sign-in')}>Back to Sign In</button><//>`;
   }
   if (mode === 'sign-in') {
-    return html`<${Frame} title="Sign In">
+    return html`<${Frame} title="Welcome Back" lead=${html`Don’t have an account? <button type="button" class="link" onClick=${() => swap('create')}>Create Account</button>`}>
       ${notice && html`<p class="notice" role="status">${notice}</p>`}
-      ${withGoogle}
       <${Form} key="in" submit="Sign In" busy="Signing in…" initial=${{ login: typed }}
         fields=${[
           { name: 'login', label: 'Username or Email Address', required: true, noSpaces: true, autocomplete: 'username', max: 254 },
-          current(), { name: 'remember', label: 'Remember me', kind: 'checkbox' },
+          current(), { name: 'remember', label: 'Remember me', kind: 'checkbox', beside: html`<button type="button" class="link" onClick=${() => swap('recover')}>Forgot Password?</button>` },
         ]}
         onSubmit=${async (v) => { await api('POST', 'signin', v); await onEnter(); }} />
-      <p><button type="button" class="link" onClick=${() => swap('recover')}>Forgot Password?</button></p>
-      <p class="swap">Don’t have an account? <button type="button" class="link" onClick=${() => swap('create')}>Create Account</button></p><//>`;
+      ${withGoogle('Or continue with')}<//>`;
   }
-  return html`<${Frame} title="Create Account">
-    ${!inviteOnly && withGoogle}
+  return html`<${Frame} title="Create Account" lead=${html`Already have an account? <button type="button" class="link" onClick=${() => swap('sign-in')}>Sign In</button>`}>
     <${Form} key="up" submit="Create Account" busy="Creating account…" initial=${typed.includes('@') ? { email: typed } : { username: typed }}
-      fields=${[email,
+      fields=${[
+        { name: 'first_name', label: 'First Name', required: true, half: true, autocomplete: 'given-name', max: 40 },
+        { name: 'last_name', label: 'Last Name', quiet: true, half: true, autocomplete: 'family-name', max: 40 },
+        email,
         { name: 'username', label: 'Username', required: true, noSpaces: true, autocomplete: 'username', check: usernameProblem, ask: usernameFree, max: 30 },
         fresh('password', 'Password', (v) => v),
         confirm('password'),
         ...(inviteOnly ? [{ name: 'code', label: 'Invite Code', required: true }] : [])]}
       onSubmit=${async ({ confirm: again, ...v }) => { await api('POST', 'signup', v); await onEnter(); }} />
-    <p class="swap">Already have an account? <button type="button" class="link" onClick=${() => swap('sign-in')}>Sign In</button></p><//>`;
+    ${!inviteOnly && withGoogle('Or register with')}<//>`;
 }
 
 // ---------- First-time setup. Every step can be skipped. ----------

@@ -128,6 +128,7 @@ export function Sheet({ title, onClose, children }) {
 }
 
 // ---------- Forms ----------
+// half puts a field beside the next one; beside is something shown at the end of a checkbox's line.
 // A field is { name, label, kind, hint, required, missing, check, warn, show, options, rules, max, latest, noSpaces }.
 // kind: text (default), money, number, date, select, choice, checkbox, email, password.
 // check(value, values) says what is wrong, or '' when valid. warn(value, values) points something out
@@ -173,8 +174,9 @@ export function Field({ field, value, values, error, warning, onChange, onLeave 
     </div></fieldset>`;
   }
   if (kind === 'checkbox') {
-    return html`<label class="check"><input type="checkbox" name=${field.name} checked=${Boolean(value)} onChange=${(event) => onChange(event.target.checked)} />
+    const box = html`<label class="check"><input type="checkbox" name=${field.name} checked=${Boolean(value)} onChange=${(event) => onChange(event.target.checked)} />
       <span>${field.label}${field.hint && html`<small>${field.hint}</small>`}</span></label>`;
+    return field.beside ? html`<div class="check-line">${box}${field.beside}</div>` : box;
   }
   if (kind === 'swatch') {
     return html`<fieldset class="field"><legend>${field.label}</legend><div class="swatches">
@@ -194,14 +196,15 @@ export function Field({ field, value, values, error, warning, onChange, onLeave 
     input = html`<span class="quick">${field.quick.map(([day, label]) => html`<button type="button" key=${day} aria-pressed=${value === day} onClick=${() => onChange(day)}>${label}</button>`)}
       <input ...${common} type="date" max=${field.latest} value=${value ?? ''} onChange=${type} /></span>`;
   } else if (kind === 'password') {
-    input = html`<span class="with-button"><input ...${common} type=${visible ? 'text' : 'password'} maxLength="200" autoComplete=${field.autocomplete} value=${value ?? ''} onChange=${type} />
+    input = html`<span class="with-button"><input ...${common} placeholder=" " type=${visible ? 'text' : 'password'} maxLength="200" autoComplete=${field.autocomplete} value=${value ?? ''} onChange=${type} />
       <button type="button" class="icon-button" aria-label=${`${visible ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`} onClick=${() => setVisible(!visible)}><${Icon} name=${visible ? 'eye-off' : 'eye'} size="20" /></button></span>`;
   } else {
     // Email boxes are plain text boxes to the browser, so that typed spaces can be removed reliably.
-    input = html`<input ...${common} type=${['email', 'number'].includes(kind) ? 'text' : kind} maxLength=${field.max} max=${field.latest} inputMode=${{ number: 'numeric', email: 'email' }[kind]}
+    // The blank placeholder lets the sign-in pages tell an empty box from a filled one.
+    input = html`<input ...${common} placeholder=" " type=${['email', 'number'].includes(kind) ? 'text' : kind} maxLength=${field.max} max=${field.latest} inputMode=${{ number: 'numeric', email: 'email' }[kind]}
       autoComplete=${field.autocomplete ?? 'off'} autoCapitalize=${field.autocomplete ? 'none' : undefined} spellCheck=${field.autocomplete ? 'false' : undefined} value=${value ?? ''} onChange=${type} />`;
   }
-  return html`<div class=${`field ${error ? 'wrong' : ''}`}>
+  return html`<div class=${`field ${error ? 'wrong' : ''} ${field.half ? 'half' : ''}`}>
     <label for=${id}>${field.label}${!field.required && !field.quiet && html`<small> (Optional)</small>`}</label>
     ${input}
     <p id=${`${id}-note`} class=${error ? 'error' : warning ? 'warning' : 'hint'} aria-live="polite">${error || warning ? html`<${Icon} name="alert" size="16" /><span>${error || warning}</span>` : field.hint}</p>

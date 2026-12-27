@@ -113,6 +113,21 @@ function App() {
 
   useEffect(() => { document.title = session?.username ? `${page === 'profile' ? 'Profile' : NAV.find(([id]) => id === page)[1]} | Montra` : 'Montra'; }, [page, session]);
 
+  // After an update, an open tab still runs the old version. Moving to another page or coming back to the
+  // tab loads the new one, but never while a form is open.
+  const busy = useRef(false);
+  busy.current = Boolean(sheet || accountSheet || menu || toast?.undo);
+  useEffect(() => {
+    if (!session?.version) return undefined;
+    const check = () => {
+      if (document.hidden) return;
+      api('GET', 'session').then(({ version }) => { if (version && version !== session.version && !busy.current) window.location.reload(); }).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('hashchange', check);
+    return () => { document.removeEventListener('visibilitychange', check); window.removeEventListener('hashchange', check); };
+  }, [session?.version]);
+
   const view = useMemo(() => state && overview(state), [state]);
 
   function leave(ended) {

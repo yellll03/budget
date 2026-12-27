@@ -174,6 +174,7 @@ export function openAccounts(dataDir, today, cloud = null) {
       email: typed(input.email, 300).trim().toLowerCase(),
       username: typed(input.username).trim(),
       password: typeof input.password === 'string' ? input.password : '',
+      name: [input.first_name, input.last_name].map((part) => typed(part, 40).trim()).filter(Boolean).join(' ').slice(0, 40).trim(),
     };
     refuse({
       email: emailProblem(details.email),
@@ -184,7 +185,7 @@ export function openAccounts(dataDir, today, cloud = null) {
   }
 
   /** Saves a new account from what checkSignUp() returned, and signs it in. */
-  async function createAccount({ email, username, password }) {
+  async function createAccount({ email, username, password, name }) {
     const passwordHash = await hashPassword(password);
     // Checked after the slow hashing, so two sign-ups at once cannot both pass.
     refuse({
@@ -198,7 +199,7 @@ export function openAccounts(dataDir, today, cloud = null) {
     // Version 1 had no accounts. Give its data to the first account made on the same computer.
     const oldFile = join(dataDir, 'budget.db');
     if (first && existsSync(oldFile)) renameSync(oldFile, budgetFile(id));
-    await prepare(id);
+    await prepare(id, (budget) => { if (name) budget.saveSettings({ display_name: name }); });
     return startSession(id);
   }
 
