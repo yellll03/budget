@@ -1,5 +1,5 @@
 /* Montra
-   White carries the page. Cherry red is for the main card, main buttons and where you are.
+   White carries the page. Dark burgundy is for the main card, main buttons and where you are.
    Gold is for adding money moves, progress and whatever is selected.
    Links are dark with a gold underline, so red words always mean deleting or a mistake.
    Nothing moves by itself. Motion only answers something the person did. */
@@ -12,10 +12,10 @@
 
 :root {
   color-scheme: light;
-  --brand: #b3122d; --brand-deep: #8a0c21; --on-brand: #ffe9ec; --on-brand-line: #dd7585;
+  --brand: #5e1226; --brand-deep: #430a19; --on-brand: #f8e6ea; --on-brand-line: #a4566b;
   --gold: #f2b632; --gold-deep: #a06d00; --gold-soft: #fdf5de; --gold-bar: #e5a51d;
   --amber-soft: #fff0df; --amber-ink: #8a4200;
-  --danger: #9c1010; --danger-deep: #7a0a0a; --danger-soft: #fdeeee; --error: #b01020;
+  --danger: #c62828; --danger-deep: #a11d1d; --danger-soft: #fdeeee; --error: #b92525;
   --good-soft: #e5f3eb;
   --page: #fbfaf8; --white: #fff; --ink: #2a1c1e; --muted: #67595a; --line: #ece5e0; --edge: #92857f; --button-line: #d9cdc4;
   --track: #f0ebe6;
@@ -54,7 +54,7 @@ a { color: var(--ink); }
 
 /* Buttons */
 /* One shape, five meanings:
-     primary   solid cherry   the main thing to do here (one per card or form)
+     primary   solid burgundy the main thing to do here (one per card or form)
      add       solid gold   putting money in: a transaction or your balance
      (plain)   outlined     any other action
      link      text only    going somewhere, or a minor action; underlined only inside sentences
@@ -65,7 +65,7 @@ button:hover { background: var(--gold-soft); border-color: var(--gold-deep); }
 button:active { background: #f8e9bd; }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--white); }
 button.primary:hover { background: var(--brand-deep); border-color: var(--brand-deep); }
-button.primary:active { background: #6b0818; }
+button.primary:active { background: #2f0611; }
 button.add, button.invert { background: var(--gold); border-color: var(--gold); color: var(--ink); }
 button.add:hover, button.invert:hover { background: #ffc94d; border-color: #ffc94d; }
 button.danger { background: var(--danger); border-color: var(--danger); color: var(--white); }
@@ -158,7 +158,7 @@ i.bills { background: var(--brand); } i.savings { background: #75645c; } i.safe 
 .wallet .figure { color: var(--white); }
 .pockets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 22px; }
 .pockets button { border: 0; min-height: 0; background: var(--brand-deep); color: var(--white); border-radius: 14px; padding: 11px 14px; text-align: left; font-weight: 400; }
-.pockets button:hover { background: #6b0818; }
+.pockets button:hover { background: #2f0611; }
 .pockets small, .pockets strong { display: block; }
 .pockets small { color: var(--on-brand); }
 .pockets strong { font-size: 1.125rem; font-weight: 650; }
@@ -213,7 +213,7 @@ button.row:hover strong { text-decoration: underline; text-underline-offset: 3px
 .badge { display: grid; place-items: center; width: 42px; height: 42px; border-radius: var(--radius); flex: none; background: var(--gold-soft); color: var(--brand); }
 .meter { height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); }
 .meter i { display: block; height: 100%; background: var(--gold-bar); transition: width .16s linear; }
-.meter.over i { background: repeating-linear-gradient(135deg, var(--brand) 0 4px, #e58a98 4px 7px); }
+.meter.over i { background: repeating-linear-gradient(135deg, var(--danger) 0 4px, #e98b8b 4px 7px); }
 .notice { background: var(--amber-soft); border-radius: 20px; padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; margin-top: 16px; }
 .content > .notice:first-child, .content > section:first-child { margin-top: 0; }
 .empty { padding: 4px 0; display: grid; gap: 12px; justify-items: start; color: var(--muted); }
@@ -289,7 +289,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .chip { display: block; font-size: .75rem; font-weight: 600; line-height: 1.35; padding: 2px 6px; border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .chip.income { background: #d5ecdf; color: #14523a; }
 .chip.bill { background: var(--brand); color: var(--white); }
-.chip.goal { background: #4a3b40; color: var(--white); }
+.chip.goal { background: #55687e; color: var(--white); }
 .chip.note { background: #fbe9b0; color: #4d3500; }
 .chip.note.teal { background: #cfe9e4; color: #0d4238; }
 .chip.note.rose { background: #f6d9df; color: #641428; }
