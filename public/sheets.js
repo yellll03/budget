@@ -291,12 +291,17 @@ const SHEETS = {
   goal: [(p) => (p.goal?.id ? `Edit ${p.goal.name}` : 'New Goal'), Goal],
   move: [(p) => (p.direction === 'in' ? `Add to ${p.goal.name}` : `Withdraw from ${p.goal.name}`), Move],
   cycle: [() => 'Budget Cycle', Cycle], lifestyle: [() => 'Lifestyle Preferences', Lifestyle], cash: [() => 'Update Balance', Cash],
+  confirm: [(p) => p.title, (props) => html`<${Confirm} ...${props} />`],
   plans: [() => 'Review Changes', Plans], erase: [(p, app) => (app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'), Erase],
 };
+
+/** Asks before something that is hard to take back. run does it; an error it throws is shown here. */
+const Confirm = ({ app, text, yes, no, busy, run }) => html`<p>${text}</p>
+  <${Form} danger fields=${[]} submit=${yes} busy=${busy} secondary=${html`<button type="button" class="link" onClick=${app.close}>${no}</button>`} onSubmit=${run} />`;
 
 export function OpenSheet({ app }) {
   if (!app.sheet) return null;
   const [name, props = {}] = app.sheet;
   const [title, Content] = SHEETS[name];
-  return html`<${Sheet} key=${name} title=${title(props, app)} onClose=${app.close}><${Guard}><${Content} app=${app} ...${props} /><//><//>`;
+  return html`<${Sheet} key=${name} small=${name === 'confirm'} title=${title(props, app)} onClose=${app.close}><${Guard}><${Content} app=${app} ...${props} /><//><//>`;
 }

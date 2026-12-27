@@ -168,7 +168,20 @@ function App() {
     if (nextTab) setTab(nextTab);
     if (window.location.hash.slice(1) !== to) window.location.hash = to;
   };
-  const signOut = async () => { try { await api('POST', 'signout'); sessionStorage.clear(); window.location.hash = ''; leave(false); } catch (error) { say(error.message); } };
+  const endSession = async () => {
+    try { await api('POST', 'signout'); } catch (error) { if (error.status !== 401) throw error; } // 401: already signed out
+    sessionStorage.clear();
+    window.location.hash = '';
+    leave(false);
+  };
+  const signOut = () => setSheet(['confirm', {
+    title: 'Sign Out?', yes: 'Sign Out', no: 'Stay Signed In', busy: 'Signing out…', run: endSession,
+    text: state.settings.onboarded ? 'Your records are saved. You will need to sign in again to see them.' : 'Your setup isn’t finished, so what you entered so far will be lost.',
+  }]);
+  const newChat = () => setSheet(['confirm', {
+    title: 'Start a New Chat?', yes: 'Clear Chat', no: 'Keep This Chat', run: async () => { setChat([]); setSheet(null); },
+    text: 'This clears the conversation and can’t be undone. Your records stay as they are.',
+  }]);
 
   if (failure && !state) {
     return html`<div class="center"><${Wordmark} height="30" /><p>${failure}</p><button type="button" class="primary" onClick=${load}>Try Again</button></div>`;
@@ -183,7 +196,7 @@ function App() {
     guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
     open: (name, props) => setSheet([name, props]), close: () => setSheet(null), account: setAccountSheet,
   };
-  if (!state.settings.onboarded) return html`<${Welcome} app=${app} />`;
+  if (!state.settings.onboarded) return html`<${Welcome} app=${app} /><${OpenSheet} app=${app} />`;
 
   const name = state.settings.display_name || session.username;
   const Page = PAGES[page];
@@ -213,7 +226,7 @@ function App() {
     accounts: view.accounts.length > 0 && html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
       ${canTransfer(view) && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
       <button type="button" class="primary with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
-    assistant: chat.length > 0 && html`<button type="button" onClick=${() => setChat([])}>New Chat</button>`,
+    assistant: chat.length > 0 && html`<button type="button" onClick=${newChat}>New Chat</button>`,
   }[page];
 
   const collapse = () => { setSlim(!slim); remember(MENU, slim ? 'open' : 'slim'); };

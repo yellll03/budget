@@ -96,7 +96,7 @@ export const Tabs = ({ label, tabs, value, onChange }) => html`
 /** The open sheet's close function. The Back button uses it, so Back never leaves a form over another page. */
 export const openSheet = { close: null };
 
-export function Sheet({ title, onClose, children }) {
+export function Sheet({ title, onClose, children, small }) {
   const ref = useRef();
   const heading = useId();
   const dirty = useRef(false);
@@ -113,7 +113,7 @@ export function Sheet({ title, onClose, children }) {
     return () => { dialog.close(); opener?.focus?.(); };
   }, []);
   return html`
-    <dialog ref=${ref} class="sheet" aria-labelledby=${heading}
+    <dialog ref=${ref} class=${small ? 'sheet small-sheet' : 'sheet'} aria-labelledby=${heading}
       onCancel=${(event) => { if (event.target === ref.current) { event.preventDefault(); escape(); } }}
       onMouseDown=${(event) => event.target === ref.current && close()}>
       <div class="sheet-body" onInput=${() => { dirty.current = true; }}>

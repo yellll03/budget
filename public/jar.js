@@ -140,7 +140,10 @@ export function JarDay({ app, date }) {
   return html`<${Facts} facts=${[['Saved on this day', money(amount)]]} />
     <${Form} submit=${`Drop ${money(jar.jar_amount)}`} initial=${{ account_id: biggest(app.view) ?? '' }} fields=${accountField(app.view, 'everyday', 'Take From', { check: (id) => sourceProblem(app.view, id, jar.jar_amount) })}
       onSubmit=${(v) => app.act(`${money(jar.jar_amount)} dropped in your jar`, 'POST', 'jar/drop', { date, account_id: v.account_id ?? null })}
-      secondary=${whole && html`<button type="button" class="link" onClick=${() => app.act('Taken back out of your jar', 'POST', 'jar/take-back', { date }).catch((error) => app.say(error.message))}>Take Back ${money(amount)}</button>`} />`;
+      secondary=${whole && html`<button type="button" class="link" onClick=${() => app.open('confirm', {
+        title: 'Take Back Savings?', yes: `Take Back ${money(amount)}`, no: 'Keep It Saved', text: `${money(amount)} leaves your jar and returns to your balance. This day will show as not saved.`,
+        run: () => app.act('Taken back out of your jar', 'POST', 'jar/take-back', { date }),
+      })}>Take Back ${money(amount)}</button>`} />`;
 }
 
 /** The way in from the Goals page. */

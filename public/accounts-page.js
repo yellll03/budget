@@ -256,6 +256,8 @@ export function Transfer({ app, from: chosenFrom, to: chosenTo }) {
 }
 
 export const TransferDone = ({ app, transfer }) => html`<${Facts} facts=${[['From', accountName(app.state, transfer.from_id) ?? 'Deleted account'], ['To', accountName(app.state, transfer.to_id) ?? 'Deleted account'], ['Amount', money(transfer.amount)], ['Date', fullDate(transfer.date)]]} />
-  <${Form} danger fields=${[]} submit="Delete Transfer" secondary=${html`<button type="button" class="link" onClick=${app.close}>Keep Transfer</button>`}
-    onSubmit=${() => app.act('Transfer deleted', 'DELETE', `transfers/${transfer.id}`)} />
-  <p class="hint">Deleting it puts the money back in the first account. A fee stays in your transactions.</p>`;
+  <div class="buttons"><button type="button" class="danger" onClick=${() => app.open('confirm', {
+    title: 'Delete Transfer?', yes: 'Delete Transfer', no: 'Keep Transfer', busy: 'Deleting…',
+    text: `This moves ${money(transfer.amount)} back to ${accountName(app.state, transfer.from_id) ?? 'the first account'}. A fee stays in your transactions.`,
+    run: () => app.act('Transfer deleted', 'DELETE', `transfers/${transfer.id}`),
+  })}>Delete Transfer</button><button type="button" class="link" onClick=${app.close}>Close</button></div>`;
