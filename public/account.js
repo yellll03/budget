@@ -163,13 +163,18 @@ export function Welcome({ app }) {
       <div class="buttons"><button type="button" class="primary" disabled=${working} onClick=${finish}>${working ? 'Setting up…' : 'Finish Setup'}</button></div>`],
   ];
   const [title, intro, content] = steps[step];
+  const { basics, income, cash, bills, goal } = data;
+  const entered = [basics?.display_name, income && `${nameOf(income).name}, ${money(income.amount)}`, cash && money(cash.cash), bills?.length && `${bills.length} added`, goal && goalName(goal).name];
   return html`<div class="welcome"><header><${Wordmark} height="26" /><button type="button" class="link" onClick=${app.signOut}>Sign Out</button></header>
-    <main>
+    <div class="setup"><aside class="setup-side"><h2>Set up in ${steps.length} short steps</h2>
+      <ol>${STEPS.map((label, i) => html`<li key=${label} class=${i < step ? 'done' : i === step ? 'now' : ''} aria-current=${i === step ? 'step' : undefined}><b aria-hidden="true">${i + 1}</b>
+        ${i < step ? html`<button type="button" class="link" onClick=${() => setStep(i)}>${label}</button>` : html`<span>${label}</span>`}<small>${i <= step && entered[i] ? entered[i] : i < step ? 'Skipped' : ''}</small></li>`)}</ol>
+      <p>You can change any of this later.</p></aside><main>
       <div class="steps"><p>Step ${step + 1} of ${steps.length}: ${STEPS[step]}</p><div aria-hidden="true">${steps.map((s, i) => html`<i key=${i} class=${i <= step ? 'done' : ''} />`)}</div></div>
       <div><h1 ref=${heading} tabIndex="-1">${title}</h1><p class="lead">${intro}</p></div>
       <div key=${step}>${content}</div>
       ${failure && html`<p class="error" role="alert">${failure}</p>`}
-      ${step > 0 && html`<button type="button" class="link back" onClick=${() => setStep(step - 1)}>Back</button>`}</main></div>`;
+      ${step > 0 && html`<button type="button" class="link back" onClick=${() => setStep(step - 1)}>Back</button>`}</main></div></div>`;
 }
 const CURRENCY = [['PHP', 'Philippine peso (₱)'], ['USD', 'US dollar ($)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['JPY', 'Japanese yen (¥)'], ['SGD', 'Singapore dollar ($)'], ['AUD', 'Australian dollar ($)'], ['CAD', 'Canadian dollar ($)']];
 

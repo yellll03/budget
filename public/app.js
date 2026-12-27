@@ -172,11 +172,11 @@ function App() {
         <div class="head-inner">
           ${page !== 'home' && html`<${Badge} icon=${page === 'profile' ? 'user' : page} />`}
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1><p>${heads[page].text}</p></div>
+          ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
           <div class="buttons">
             ${roomy && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="20" />Assistant</button>`}
             ${page === 'budget' && html`<button type="button" class="gold add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div>
         </div>
-        ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
       </div>
       <div class="content">
         <${Page} app=${app} />
