@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
+import { cycleEnded, savingWarning, transactionWarning } from '../public/checks.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -491,5 +492,81 @@ describe('accounts', () => {
     openDatabase(file, today).close();
     openDatabase(file, today).close(); // a second start changes nothing
     assert.ok(existsSync(`${file}.before-montra`));
+  });
+});
+
+describe('checks against your own records', () => {
+  const goal = (extra) => api('POST', '/api/goals', { name: 'Trip', target: P(1000), ...extra });
+
+  it('refuses spending, income and payments dated in the future', async () => {
+    assert.equal((await spend(P(10), { date: '2026-01-15' })).data.fields.date, 'Date cannot be in the future.');
+    await api('POST', '/api/bills', { name: 'Internet', amount: P(500), due_date: '2026-01-20', repeats: 'monthly' });
+    assert.equal((await api('POST', '/api/bills/1/pay', { amount: P(500), date: '2026-01-20' })).status, 400);
+    assert.equal((await spend(P(10))).status, 200);
+  });
+
+  it('never saves more to a goal than you have, or than it needs', async () => {
+    await earn(P(600));
+    await goal();
+    const move = (amount) => api('POST', '/api/goals/1/moves', { direction: 'in', amount });
+    assert.match((await move(P(601))).data.fields.amount, /current balance/);
+    assert.equal((await move(P(600))).status, 200);
+    await earn(P(5000));
+    assert.match((await move(P(401))).data.fields.amount, /still needs/);
+  });
+
+  it('needs a future target date, but leaves an old goal editable after its date passes', async () => {
+    assert.ok((await goal({ deadline: '2026-01-14' })).data.fields.deadline);
+    await goal({ deadline: '2026-01-20' });
+    today = '2026-02-01';
+    assert.equal((await api('PUT', '/api/goals/1', { name: 'Trip 2', target: P(1000), deadline: '2026-01-20' })).status, 200);
+    assert.ok((await goal({ saved: P(1001) })).data.fields.saved);
+  });
+
+  it('saves once when the same request is sent again after a lost connection', async () => {
+    const send = () => api('POST', '/api/transactions', { type: 'expense', amount: P(50), date: '2026-01-14' }, { 'x-request-id': 'abcdef0123456789abcdef' });
+    const first = await send();
+    const second = await send();
+    assert.equal(second.data.state.transactions.length, 1);
+    assert.equal((await api('POST', '/api/undo', { token: second.data.undo })).data.state.transactions.length, 0);
+    assert.equal(first.data.undo, second.data.undo);
+  });
+
+  it('sets the balance to what you type when setup is run again', async () => {
+    await api('POST', '/api/setup', { cash: P(5000), settings: { cycle_type: 'weekly' } });
+    await spend(P(200));
+    await api('POST', '/api/setup', { cash: P(4000) });
+    assert.equal((await view()).cash, P(4000));
+    assert.equal((await state()).settings.cycle_type, 'weekly');
+    await api('POST', '/api/setup', { bills: [] });
+    assert.equal((await view()).cash, P(4000));
+  });
+
+  it('says so instead of silently dropping items past the limit', async () => {
+    const bill = { name: 'B', amount: P(1), due_date: '2026-01-20', repeats: 'monthly' };
+    assert.equal((await api('POST', '/api/setup', { bills: Array(41).fill(bill) })).status, 400);
+  });
+
+  it('warns about repeats, low balance, set-aside money and category budgets', async () => {
+    await earn(P(1000));
+    await api('PUT', '/api/categories/1', { name: 'Food', plan: P(100), plan_every: 'month' });
+    await api('POST', '/api/bills', { name: 'Internet', amount: P(500), due_date: '2026-01-20', repeats: 'monthly' });
+    await spend(P(60));
+    const s = await state();
+    const v = overview(s);
+    const warn = (amount, extra) => transactionWarning(s, v, { type: 'expense', amount: String(amount), date: '2026-01-14', category_id: '1', ...extra });
+    assert.match(warn(60), /already recorded/);
+    assert.match(warn(41), /Food ₱1 over/);
+    assert.equal(warn(40), '');
+    assert.match(warn(441), /₱1 set aside/);
+    assert.match(warn(941), /more than your current balance of ₱940/);
+    const saved = s.transactions.find((t) => t.type === 'expense');
+    assert.equal(transactionWarning(s, v, { type: 'expense', amount: '60', date: '2026-01-14', category_id: '1' }, saved), '');
+    assert.match(savingWarning({ still_to_save: 0 }, v, '500'), /₱60 set aside/);
+  });
+
+  it('notices a custom cycle that has ended', async () => {
+    await api('PUT', '/api/settings', { cycle_type: 'custom', cycle_start: '2026-01-01', cycle_end: '2026-01-13' });
+    assert.equal(cycleEnded(await state(), await view()), true);
   });
 });

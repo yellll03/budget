@@ -1,10 +1,15 @@
 // Signing in, creating an account, first-time setup and account changes.
 import { html, useEffect, useRef, useState } from './react.js';
-import { Badge, Form, Icon, Sheet, api } from './ui.js';
+import { Form, Sheet, Statement, api } from './ui.js';
+import { mustBeFuture } from './checks.js';
+import { EXAMPLE } from './pages.js';
+import { overview } from './money.js';
+import { dayOf } from './dates.js';
+import { fullDate, money, shortDate } from './format.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick } from './choices.js';
 import { emailProblem, passwordProblem, passwordRules, usernameProblem } from './rules.js';
-import { Mark, Wordmark } from './brand.js';
+import { Wordmark } from './brand.js';
 
 const email = { name: 'email', label: 'Email Address', kind: 'email', required: true, noSpaces: true, autocomplete: 'email', check: emailProblem, max: 254 };
 const current = (label = 'Password') => ({ name: 'password', label, kind: 'password', required: true, autocomplete: 'current-password' });
@@ -18,8 +23,8 @@ const confirm = (of) => ({
 });
 
 const Frame = ({ title, children }) => html`<div class="entry">
-  <div class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p><div class="art" aria-hidden="true"><span class="coin-a"><${Mark} size="250" /></span><span class="coin-b"><${Mark} size="120" /></span><span class="coin-c"><${Mark} size="74" /></span>
-    <span class="slip slip-a"><i class="badge gold"><${Icon} name="income" size="20" /></i>Payday</span><span class="slip slip-b"><i class="badge wine"><${Icon} name="bill" size="20" /></i>Bills covered</span><span class="slip slip-c"><i class="badge teal"><${Icon} name="plane" size="20" /></i>Next trip</span></div></div>
+  <div class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p>
+    <div class="entry-example"><h2>Know what you can spend before you spend it</h2><${Statement} rows=${EXAMPLE} /><p>Example amounts</p></div></div>
   <main class="entry-form"><h1>${title}</h1>${children}</main></div>`;
 
 export function Entry({ onEnter, inviteOnly, notice }) {
@@ -61,13 +66,54 @@ export function Entry({ onEnter, inviteOnly, notice }) {
 
 // ---------- First-time setup. Every step can be skipped. ----------
 
-const STEPS = ['Profile', 'Income', 'Balance', 'Bills', 'Savings', 'Priorities'];
+const STEPS = ['Profile', 'Income', 'Balance', 'Bills', 'Savings', 'Review'];
+
+const DRAFT = 'montra-setup';
+function readDraft(who) {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(DRAFT));
+    return draft?.who === who ? draft : {};
+  } catch { return {}; }
+}
+const entries = ({ income, bills, goal }) => ({ income: income ? [nameOf(income)] : [], bills: bills ?? [], goals: goal ? [goalName(goal)] : [] });
+/** The budget follows payday. Without an income, the cycle already chosen stays. */
+const cycleFor = (income) => (!income ? {} : {
+  cycle_type: income.repeats, ...(income.repeats === 'monthly' ? { cycle_day: Math.min(28, dayOf(income.next_date)) } : {}),
+});
+
+/** The last step: everything typed so far, and what it adds up to, before anything is saved. */
+function Review({ state, data, edit }) {
+  const { income, bills, goals } = entries(data);
+  const cash = data.cash?.cash ?? overview(state).cash;
+  const goal = goals[0];
+  const settings = { ...state.settings, ...cycleFor(data.income), cycle_start: state.settings.cycle_start ?? state.today, cycle_end: state.settings.cycle_end ?? state.today };
+  const planned = { ...state, settings, transactions: state.transactions,
+    income: [...state.income, ...income],
+    bills: [...state.bills, ...bills.map((b, i) => ({ ...b, id: -1 - i, due_day: dayOf(b.due_date), paid: 0, payments_made: 0 }))],
+    goals: [...state.goals, ...goals.map((g) => ({ ...g, id: -1 }))] };
+  const drift = cash - overview(planned).cash;
+  const view = overview({ ...planned, settings: { ...settings, opening_cash: settings.opening_cash + drift } });
+  const lines = [
+    ['Income', income.length ? `${income[0].name}, ${money(income[0].amount)}${income[0].next_date ? ` on ${fullDate(income[0].next_date)}` : ''}` : 'Not added', 1],
+    ['Balance', data.cash ? money(data.cash.cash) : 'Not added', 2],
+    ['Bills', bills.length ? `${bills.map((b) => b.name).join(', ')}, ${money(bills.reduce((t, b) => t + b.amount, 0))} a month` : 'Not added', 3],
+    ['Savings goal', goal ? `${goal.name}, ${money(goal.target)}${goal.plan ? ` at ${money(goal.plan)} a month` : ''}` : 'Not added', 4],
+  ];
+  return html`<ul class="rows review">${lines.map(([label, value, step]) => html`<li class="row" key=${label}><span class="grow"><strong>${label}</strong><small>${value}</small></span>
+      <button type="button" class="link" aria-label=${`Edit ${label.toLowerCase()}`} onClick=${() => edit(step)}>${value === 'Not added' ? 'Add' : 'Edit'}</button></li>`)}</ul>
+    ${data.cash && html`<section class="how"><h2>${view.safe < 0 ? `Your plan is short until ${shortDate(view.until)}` : `Until ${shortDate(view.until)}`}</h2><${Statement} rows=${[
+      ['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ['safe', view.safe < 0 ? 'Short by' : 'Safe to spend', Math.abs(view.safe)]]} />
+      ${view.safe < 0 && html`<p>You can still finish. Lower the savings contribution or check the bill amounts to close the gap.</p>`}</section>`}`;
+}
 
 export function Welcome({ app }) {
   const { state } = app;
-  const [step, setStep] = useState(0);
-  const [data, setData] = useState({ priorities: [] });
-  const [rows, setRows] = useState([]);
+  const [kept] = useState(() => readDraft(app.session.username));
+  const [step, setStep] = useState(kept.step ?? 0);
+  const [data, setData] = useState(kept.data ?? {});
+  const [rows, setRows] = useState(kept.rows ?? []);
+  // Kept in this tab only, so a refresh halfway through doesn't lose the answers.
+  useEffect(() => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ who: app.session.username, step, data, rows })); } catch { /* storage is off: setup still works */ } }, [step, data, rows]);
   const [failure, setFailure] = useState('');
   const [working, setWorking] = useState(false);
   const heading = useRef();
@@ -79,24 +125,22 @@ export function Welcome({ app }) {
     try { await work(); } catch (error) { setFailure(error.message); setWorking(false); }
   };
   const finish = () => run(async () => {
-    const { income, cash, bills, goal, basics, priorities } = data;
+    const { basics } = data;
     await api('POST', 'setup', {
-      income: income ? [nameOf(income)] : [], bills: bills ?? [], goals: goal ? [goalName(goal)] : [], cash: cash?.cash ?? 0,
-      settings: {
-        ...basics, cycle_type: income?.repeats ?? 'monthly', preferences: { priorities },
-        cycle_day: income?.repeats === 'monthly' ? Math.min(28, Number(income.next_date.slice(8))) : 1,
-      },
+      ...entries(data), ...(data.cash ? { cash: data.cash.cash } : {}),
+      settings: { ...basics, ...cycleFor(data.income) },
     });
+    sessionStorage.removeItem(DRAFT);
     app.go('home'); await app.reload();
   });
 
   const steps = [
     ['Set up your profile', 'This is how Montra will address you and show your money.', html`
-      <${Form} submit="Continue" initial=${{ display_name: state.settings.display_name, currency: 'PHP', ...data.basics }} fields=${[
+      <${Form} submit="Continue" initial=${{ display_name: state.settings.display_name, currency: state.settings.currency, ...data.basics }} fields=${[
         { name: 'display_name', label: 'Display Name', max: 40, autocomplete: 'given-name' },
         { name: 'currency', label: 'Currency', kind: 'select', quiet: true, options: CURRENCY },
       ]} onSubmit=${(basics) => next({ basics })} />
-      ${!state.bills.length && !state.goals.length && !state.transactions.length && html`<p class="hint">Just exploring? <button type="button" class="link" disabled=${working} onClick=${() => run(async () => { await api('POST', 'sample'); app.go('home'); await app.reload(); })}>Use sample data</button></p>`}`],
+      ${!state.bills.length && !state.goals.length && !state.transactions.length && html`<p class="hint">Just exploring? <button type="button" class="link" disabled=${working} onClick=${() => run(async () => { await api('POST', 'sample'); sessionStorage.removeItem(DRAFT); app.go('home'); await app.reload(); })}>Use sample data</button></p>`}`],
     ['What is your main source of income?', 'You can add more sources later.', html`<${Form} submit="Continue" initial=${{ repeats: 'monthly', ...data.income }} secondary=${skip('income')} fields=${[
       ...pick('Income Source', 'Source Name', INCOME_SOURCES),
       { name: 'amount', label: 'Amount', kind: 'money', required: true },
@@ -107,30 +151,26 @@ export function Welcome({ app }) {
       { name: 'cash', label: 'Current Balance', kind: 'money', zero: true, required: true },
     ]} onSubmit=${(cash) => next({ cash })} />`],
     ['Which bills do you pay every month?', 'Select all that apply, then enter the amount and due date for each one.', html`
-      <${BillPicker} rows=${rows} setRows=${setRows} submit="Continue" onSubmit=${async (bills) => next({ bills })}
+      <${BillPicker} state=${state} rows=${rows} setRows=${setRows} submit="Continue" onSubmit=${async (bills) => next({ bills })}
         secondary=${html`<button type="button" class=${rows.length ? 'link' : ''} onClick=${() => { setRows([]); next({ bills: undefined }); }}>${rows.length ? 'Skip' : 'I have no monthly bills'}</button>`} />`],
     ['What are you saving for?', 'Choose a goal and name it anything you like.', html`<${Form} submit="Continue" initial=${data.goal} secondary=${skip('goal')} fields=${[
       ...goalFields,
       { name: 'target', label: 'Target Amount', kind: 'money', required: true },
       { name: 'plan', label: 'Monthly Contribution', kind: 'money' },
-      { name: 'deadline', label: 'Target Date', kind: 'date' },
+      { name: 'deadline', label: 'Target Date', kind: 'date', check: mustBeFuture(state.today) },
     ]} onSubmit=${(goal) => next({ goal })} />`],
-    ['What are your financial priorities?', 'Select any that apply.', html`
-      <div class="priorities">${PRIORITIES.map((p) => html`<label class="check" key=${p}><input type="checkbox" checked=${data.priorities.includes(p)}
-        onChange=${(e) => setData((old) => ({ ...old, priorities: e.target.checked ? [...old.priorities, p] : old.priorities.filter((x) => x !== p) }))} /><span>${p}</span></label>`)}</div>
+    ['Review your plan', 'Nothing is saved until you finish.', html`<${Review} state=${state} data=${data} edit=${setStep} />
       <div class="buttons"><button type="button" class="primary" disabled=${working} onClick=${finish}>${working ? 'Setting up…' : 'Finish Setup'}</button></div>`],
   ];
   const [title, intro, content] = steps[step];
   return html`<div class="welcome"><header><${Wordmark} height="26" /><button type="button" class="link" onClick=${app.signOut}>Sign Out</button></header>
     <main>
       <div class="steps"><p>Step ${step + 1} of ${steps.length}: ${STEPS[step]}</p><div aria-hidden="true">${steps.map((s, i) => html`<i key=${i} class=${i <= step ? 'done' : ''} />`)}</div></div>
-      <${Badge} key=${`b${step}`} icon=${['user', 'income', 'coin', 'bill', 'goals', 'check'][step]} tone=${['sky', 'gold', 'teal', 'wine', 'teal', 'gold'][step]} />
       <div><h1 ref=${heading} tabIndex="-1">${title}</h1><p class="lead">${intro}</p></div>
       <div key=${step}>${content}</div>
       ${failure && html`<p class="error" role="alert">${failure}</p>`}
       ${step > 0 && html`<button type="button" class="link back" onClick=${() => setStep(step - 1)}>Back</button>`}</main></div>`;
 }
-const PRIORITIES = ['Pay bills on time', 'Build savings', 'Reduce everyday spending', 'Pay off installments', 'Maintain a comfortable lifestyle', 'Prepare for a major purchase'];
 const CURRENCY = [['PHP', 'Philippine peso (₱)'], ['USD', 'US dollar ($)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['JPY', 'Japanese yen (¥)'], ['SGD', 'Singapore dollar ($)'], ['AUD', 'Australian dollar ($)'], ['CAD', 'Canadian dollar ($)']];
 
 // ---------- Account changes, opened from Profile ----------
@@ -148,7 +188,7 @@ export function AccountSheet({ app, name, close }) {
         confirm('new_password')],
       onSubmit: async ({ confirm: again, ...v }) => { await api('PUT', 'account/password', v); await done('Password changed. Other devices were signed out.'); },
     }],
-    delete: ['Delete Account', { submit: 'Delete Account', busy: 'Deleting…', fields: [current('Password')], children: html`<p>This permanently removes your account and all your records. It can’t be undone.</p>`, onSubmit: async (v) => { await api('DELETE', 'account', v); close(); await app.refreshSession(); } }],
+    delete: ['Delete Account', { submit: 'Delete Account', danger: true, busy: 'Deleting…', fields: [current('Password')], children: html`<p>This permanently removes your account and all your records. It can’t be undone.</p>`, onSubmit: async (v) => { await api('DELETE', 'account', v); close(); await app.refreshSession(); } }],
   };
   const [title, props] = forms[name];
   return html`<${Sheet} title=${title} onClose=${close}><${Form} ...${props} /><//>`;

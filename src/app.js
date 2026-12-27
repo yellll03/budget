@@ -1,5 +1,6 @@
 // Turns HTTP requests into calls on the budget rules, and serves the web page.
 
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
@@ -200,13 +201,15 @@ export function createApp({ accounts, online = false, inviteCode = '' }) {
 
       const id = Number(url.pathname.match(route.pattern)[1]);
       const budget = accounts.budgetFor(user.id);
-      const result = route.handler({ budget, id, body, query: url.searchParams });
+      const run = () => route.handler({ budget, id, body, query: url.searchParams });
+      const result = request.method === 'GET' || url.pathname === '/api/undo' ? run() : budget.once(request.headers['x-request-id'], run);
       sendJson(response, 200, result);
     } catch (error) {
       if (error instanceof InputError) return sendJson(response, error.status, { error: error.message, fields: error.fields });
       if (error instanceof URIError || error.code === 'ERR_INVALID_URL') return sendJson(response, 400, { error: 'Bad address.' });
-      console.error(error);
-      sendJson(response, 500, { error: 'Something went wrong on the server. Check the terminal for details.' });
+      const reference = randomBytes(4).toString('hex'); // the same code in the log and on the screen
+      console.error(`[${reference}] ${request.method} ${request.url}`, error);
+      sendJson(response, 500, { error: `Something went wrong and your change was not saved. Try again. Reference: ${reference}` });
     }
   });
 }

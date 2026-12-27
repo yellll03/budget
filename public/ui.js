@@ -5,17 +5,24 @@ import { money, moneyInput, parseMoney, symbol } from './format.js';
 
 // ---------- Server ----------
 
+let unsure = null; // the change whose answer never arrived
+
 export async function api(method, path, body) {
+  const text = method === 'GET' ? undefined : JSON.stringify(body ?? {});
+  const headers = {};
+  if (text !== undefined) {
+    // Sending the same change again after a lost connection reuses its id, so it can't be saved twice.
+    const what = `${method} ${path} ${text}`;
+    if (unsure?.what !== what) unsure = { what, id: crypto.randomUUID() };
+    Object.assign(headers, { 'Content-Type': 'application/json', 'X-Request-Id': unsure.id });
+  }
   let response;
   try {
-    response = await fetch(`/api/${path}`, {
-      method,
-      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
-      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
-    });
+    response = await fetch(`/api/${path}`, { method, headers, body: text });
   } catch {
-    throw new Error('Can’t reach Montra. Check your connection, then try again.');
+    throw new Error('Can’t reach Montra. What you typed is still here. Check your connection, then try again.');
   }
+  if (text !== undefined) unsure = null; // answered, so the next one is a new change
   const data = await response.json().catch(() => ({ error: 'Something went wrong. Try again in a moment.' }));
   if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status, fields: data.fields });
   return data;
@@ -26,29 +33,7 @@ export async function api(method, path, body) {
 export const Icon = ({ name, size = 22 }) => html`
   <svg class="icon" viewBox="0 0 256 256" width=${size} height=${size} fill="currentColor" aria-hidden="true"><path d=${ICONS[name]} /></svg>`;
 
-const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** A figure that counts to its new value when it changes. */
-export function Amount({ value, sign, ...rest }) {
-  const [shown, setShown] = useState(value);
-  const from = useRef(value);
-  useEffect(() => {
-    const start = from.current;
-    if (start === value || still() || document.hidden) { from.current = value; setShown(value); return undefined; }
-    const began = performance.now();
-    let frame;
-    const step = (now) => {
-      const t = Math.min(1, (now - began) / 380);
-      const next = t === 1 ? value : Math.round((start + (value - start) * (1 - (1 - t) ** 3)) / 100) * 100;
-      from.current = next;
-      setShown(next);
-      if (t < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(frame); from.current = value; };
-  }, [value]);
-  return html`<span class="num" ...${rest}>${sign ?? ''}${money(shown)}</span>`;
-}
+export const Amount = ({ value }) => html`<span class="num">${money(value)}</span>`;
 
 export const Meter = ({ value, max, label, tone }) => {
   const percent = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
@@ -58,33 +43,26 @@ export const Meter = ({ value, max, label, tone }) => {
 // ---------- Icons that match what something is called ----------
 
 const LOOKS = [
-  [/transport|\bride|commut|vehicle|car\b|fare/i, 'car', 'sky'],
-  [/rent|house|home|mortgage/i, 'house', 'wine'], [/electric|power|kuryente/i, 'bolt', 'gold'], [/water|tubig/i, 'drop', 'sky'],
-  [/internet|wifi|fiber/i, 'wifi', 'sky'], [/load|mobile|phone|gadget|laptop|data/i, 'phone', 'teal'],
-  [/food|meal|grocer|dinner|lunch|order|ramen|coffee/i, 'food', 'gold'], 
-  [/health|vitamin|medic|insurance/i, 'heart', 'wine'], [/school|tuition|education|book|scholar/i, 'book', 'teal'],
-  [/netflix|spotify|youtube|stream|cloud/i, 'screen', 'wine'], [/trip|travel|vacation|siargao/i, 'plane', 'sky'],
-  [/emergency|fund/i, 'shield', 'teal'], [/gift|occasion|birthday|wedding/i, 'gift', 'wine'], [/fun|personal|activit|gym/i, 'play', 'gold'],
-  [/loan|credit|installment/i, 'card', 'wine'], [/necessit|shopping|laundry/i, 'bag', 'teal'],
+  [/transport|\bride|commut|vehicle|car\b|fare/i, 'car'],
+  [/rent|house|home|mortgage/i, 'house'], [/electric|power|kuryente/i, 'bolt'], [/water|tubig/i, 'drop'],
+  [/internet|wifi|fiber/i, 'wifi'], [/load|mobile|phone|gadget|laptop|data/i, 'phone'],
+  [/food|meal|grocer|dinner|lunch|order|ramen|coffee/i, 'food'], 
+  [/health|vitamin|medic|insurance/i, 'heart'], [/school|tuition|education|book|scholar/i, 'book'],
+  [/netflix|spotify|youtube|stream|cloud/i, 'screen'], [/trip|travel|vacation|siargao/i, 'plane'],
+  [/emergency|fund/i, 'shield'], [/gift|occasion|birthday|wedding/i, 'gift'], [/fun|personal|activit|gym/i, 'play'],
+  [/loan|credit|installment/i, 'card'], [/necessit|shopping|laundry/i, 'bag'],
 ];
-export const Badge = ({ name = '', icon, tone }) => {
+export const Badge = ({ name = '', icon }) => {
   const look = LOOKS.find(([words]) => words.test(name));
-  return html`<span class=${`badge ${tone ?? look?.[2] ?? 'teal'}`} aria-hidden="true"><${Icon} name=${icon ?? look?.[1] ?? 'coin'} size="22" /></span>`;
+  return html`<span class="badge" aria-hidden="true"><${Icon} name=${icon ?? look?.[1] ?? 'coin'} size="20" /></span>`;
 };
 
-/** A ring chart. Hovering or choosing a row beside it lights up the matching part. */
-export function Donut({ parts, active, children }) {
-  const total = Math.max(1, parts.reduce((sum, part) => sum + part.value, 0));
-  let from = 0;
-  return html`<div class="donut"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="48" />
-    ${parts.map((part) => {
-      const share = (part.value / total) * 100;
-      const start = from;
-      from += share;
-      return share > 0 && html`<circle key=${part.id} class=${`${part.id} ${active === part.id ? 'active' : active ? 'dim' : ''}`} cx="60" cy="60" r="48" pathLength="100"
-        strokeDasharray=${`${Math.max(0.1, share - 1.2)} ${100 - Math.max(0.1, share - 1.2)}`} strokeDashoffset=${-start} />`;
-    })}</svg><div>${children}</div></div>`;
-}
+/**
+ * How safe-to-spend is reached, written like a bank statement.
+ * rows: [key, label, amount, onClick, what the button does]. The last one is the answer, under a double line.
+ */
+export const Statement = ({ rows }) => html`<table class="statement"><tbody>${rows.map(([key, label, amount, open, hint], i) => html`
+  <tr key=${key} class=${i === rows.length - 1 ? 'total' : ''}><th scope="row"><i class=${key} aria-hidden="true" />${open ? html`<button type="button" class="line-link" onClick=${open}>${label}<span class="sr">. ${hint}</span></button>` : label}</th><td class="num">${money(amount)}</td></tr>`)}</tbody></table>`;
 
 export const Section = ({ title, action, children, class: name = '' }) => html`
   <section class=${name}>
@@ -108,6 +86,9 @@ export const Tabs = ({ label, tabs, value, onChange }) => html`
 export function Sheet({ title, onClose, children }) {
   const ref = useRef();
   const heading = useId();
+  const dirty = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const close = () => (dirty.current && !leaving ? setLeaving(true) : onClose());
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
@@ -116,20 +97,24 @@ export function Sheet({ title, onClose, children }) {
   }, []);
   return html`
     <dialog ref=${ref} class="sheet" aria-labelledby=${heading}
-      onCancel=${(event) => { if (event.target === ref.current) { event.preventDefault(); onClose(); } }}
-      onMouseDown=${(event) => event.target === ref.current && onClose()}>
-      <div class="sheet-body">
+      onCancel=${(event) => { if (event.target === ref.current) { event.preventDefault(); close(); } }}
+      onMouseDown=${(event) => event.target === ref.current && close()}>
+      <div class="sheet-body" onInput=${() => { dirty.current = true; }}>
         <div class="sheet-head"><h2 id=${heading}>${title}</h2>
-          <button type="button" class="icon-button" aria-label="Close" onClick=${onClose}><${Icon} name="close" /></button></div>
+          <button type="button" class="icon-button" aria-label="Close" onClick=${close}><${Icon} name="close" /></button></div>
+        ${leaving && html`<div class="confirm" role="alert"><p>You have unsaved changes.</p><div class="buttons">
+          <button type="button" class="small primary" autoFocus onClick=${() => setLeaving(false)}>Keep Editing</button>
+          <button type="button" class="small" onClick=${onClose}>Discard Changes</button></div></div>`}
         ${children}
       </div>
     </dialog>`;
 }
 
 // ---------- Forms ----------
-// A field is { name, label, kind, hint, required, missing, check, show, options, rules, max, noSpaces }.
+// A field is { name, label, kind, hint, required, missing, check, warn, show, options, rules, max, latest, noSpaces }.
 // kind: text (default), money, number, date, select, choice, checkbox, email, password.
-// check(value, values) says what is wrong, or '' when valid. show(values) hides fields that don't apply.
+// check(value, values) says what is wrong, or '' when valid. warn(value, values) points something out
+// without stopping the save. show(values) hides fields that don't apply.
 
 /** What is wrong with one field right now, or ''. */
 export function problemWith(field, values) {
@@ -146,7 +131,7 @@ const clean = (field, value) => {
   return field.noSpaces ? value.replace(/\s/g, '') : value;
 };
 
-export function Field({ field, value, values, error, onChange, onLeave }) {
+export function Field({ field, value, values, error, warning, onChange, onLeave }) {
   const id = useId();
   const [visible, setVisible] = useState(false);
   const { kind = 'text' } = field;
@@ -186,13 +171,13 @@ export function Field({ field, value, values, error, onChange, onLeave }) {
       <button type="button" class="icon-button" aria-label=${`${visible ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`} onClick=${() => setVisible(!visible)}><${Icon} name=${visible ? 'eye-off' : 'eye'} size="20" /></button></span>`;
   } else {
     // Email boxes are plain text boxes to the browser, so that typed spaces can be removed reliably.
-    input = html`<input ...${common} type=${['email', 'number'].includes(kind) ? 'text' : kind} maxLength=${field.max} inputMode=${{ number: 'numeric', email: 'email' }[kind]}
+    input = html`<input ...${common} type=${['email', 'number'].includes(kind) ? 'text' : kind} maxLength=${field.max} max=${field.latest} inputMode=${{ number: 'numeric', email: 'email' }[kind]}
       autoComplete=${field.autocomplete ?? 'off'} autoCapitalize=${field.autocomplete ? 'none' : undefined} spellCheck=${field.autocomplete ? 'false' : undefined} value=${value ?? ''} onChange=${type} />`;
   }
   return html`<div class=${`field ${error ? 'wrong' : ''}`}>
     <label for=${id}>${field.label}${!field.required && !field.quiet && html`<small> (Optional)</small>`}</label>
     ${input}
-    <p id=${`${id}-note`} class=${error ? 'error' : 'hint'} aria-live="polite">${error ? html`<${Icon} name="alert" size="16" />${error}` : field.hint}</p>
+    <p id=${`${id}-note`} class=${error ? 'error' : warning ? 'warning' : 'hint'} aria-live="polite">${error || warning ? html`<${Icon} name="alert" size="16" /><span>${error || warning}</span>` : field.hint}</p>
     ${field.rules && html`<ul class="rules">${field.rules(value ?? '').map(([text, met]) => html`<li key=${text} class=${met ? 'met' : ''}>${text}<span class="sr">${met ? ', met' : ', not met'}</span></li>`)}</ul>`}
   </div>`;
 }
@@ -212,11 +197,12 @@ export function useLiveCheck() {
   };
 }
 
-export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, children, secondary }) {
-  const [values, setValues] = useState(() => Object.fromEntries(fields.map((field) => {
+export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, children, secondary, danger }) {
+  const [begin] = useState(() => Object.fromEntries(fields.map((field) => {
     const start = initial[field.name] ?? field.value;
     return [field.name, field.kind === 'money' ? moneyInput(start) : start ?? (field.kind === 'checkbox' ? false : '')];
   })));
+  const [values, setValues] = useState(begin);
   const live = useLiveCheck();
   const [refused, setRefused] = useState({}); // messages from the server
   const [failure, setFailure] = useState('');
@@ -225,6 +211,9 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
   const form = useRef();
   const shown = fields.filter((field) => !field.show || field.show(values));
   const errorFor = (field) => refused[field.name] || (live.touched[field.name] ? problemWith(field, values) : '');
+
+  // A warning waits for a pause in typing, but shows at once for amounts that were already filled in.
+  const warningFor = (field) => (field.warn && (live.touched[field.name] || values[field.name] === begin[field.name]) ? field.warn(values[field.name], values) : '');
 
   const focusFirst = () => requestAnimationFrame(() => form.current?.querySelector('[aria-invalid="true"]')?.focus());
   const attempt = async (work) => {
@@ -259,14 +248,14 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
   };
 
   return html`<form ref=${form} method="post" noValidate onSubmit=${send}>
-    ${shown.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]} values=${values} error=${errorFor(field)}
+    ${shown.map((field) => html`<${Field} key=${field.name} field=${field} value=${values[field.name]} values=${values} error=${errorFor(field)} warning=${warningFor(field)}
       onChange=${change(field)} onLeave=${() => { if (String(values[field.name] ?? '').trim()) live.touch(field.name); }} />`)}
     ${typeof children === 'function' ? children(values) : children}
     ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}
     ${asking ? html`<div class="confirm" role="alert"><p>${remove.question}</p>
-        <div class="buttons"><button type="button" class="primary" disabled=${working} onClick=${() => attempt(remove.run)}>Delete ${remove.what}</button>
+        <div class="buttons"><button type="button" class="danger" disabled=${working} onClick=${() => attempt(remove.run)}>Delete ${remove.what}</button>
         <button type="button" onClick=${() => setAsking(false)}>Keep ${remove.what}</button></div></div>`
-      : html`<div class="buttons"><button class="primary" disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${secondary}
+      : html`<div class="buttons"><button class=${danger ? 'danger' : 'primary'} disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${secondary}
         ${remove && html`<button type="button" class="link end" onClick=${() => setAsking(true)}>Delete</button>`}</div>`}
   </form>`;
 }

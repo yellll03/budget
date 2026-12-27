@@ -166,7 +166,7 @@ export function purchase(state, { price, fees = 0, payments = 1 }) {
   return {
     total, fees, payments, schedule, first: schedule[0],
     safe_before: view.safe, safe_after: view.safe - (payments === 1 ? total : 0),
-    per_day_after: Math.max(0, Math.floor((view.safe - total) / view.days)),
+    per_day_after: Math.max(0, Math.floor((view.safe - (payments === 1 ? total : 0)) / view.days)),
     monthly_before: monthlyIncome ? everydayMoney : null, monthly_after: monthlyIncome ? everydayMoney - schedule[0] : null,
     days: view.days, until: view.until,
   };

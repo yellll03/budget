@@ -37,18 +37,18 @@ function Agenda({ app, date, day }) {
   const { state } = app;
   const away = daysBetween(state.today, date);
   const nothing = !day || (!chipsFor(day).length && !day.spent);
-  const line = (tone, icon, title, text, action) => html`<li class="row"><${Badge} icon=${icon} tone=${tone} /><div class="grow"><strong>${title}</strong><small>${text}</small></div>${action}</li>`;
+  const line = (icon, title, text, action) => html`<li class="row"><${Badge} icon=${icon} /><div class="grow"><strong>${title}</strong><small>${text}</small></div>${action}</li>`;
   return html`<section class="agenda" aria-live="polite">
     <div class="agenda-head"><div><p>${inDays(away)}</p><h2>${longDate(date)}</h2></div>
-      <button type="button" class="small gold" onClick=${() => app.open('note', { note: { date } })}><${Icon} name="pin" size="16" />Pin a Note</button></div>
+      <button type="button" class="small with-icon" onClick=${() => app.open('note', { note: { date } })}><${Icon} name="pin" size="16" />Pin a Note</button></div>
     ${nothing && html`<p class="agenda-empty">Nothing scheduled. Pin a note to plan something for this day.</p>`}
     ${day?.notes.length > 0 && html`<ul class="papers">${day.notes.map((note) => html`<${Note} key=${note.id} app=${app} note=${note} />`)}</ul>`}
     ${day && html`<ul class="rows">
-      ${day.income.map((x, i) => line('gold', 'income', x.source.name, `Expected ${money(x.source.amount)}`, x.current && html`<button type="button" class="small" key=${i} onClick=${() => app.open('receive', { source: x.source })}>Record</button>`))}
-      ${day.bills.map((x) => line('wine', 'bill', x.bill.name, `${money(x.left)} due`, x.current && html`<button type="button" class="small" aria-label=${`Pay ${x.bill.name}`} onClick=${() => app.open('pay', { bill: x.bill })}>Pay</button>`))}
-      ${day.goals.map((g) => line('teal', 'goals', g.name, 'Target date'))}
-      ${day.received.map((t) => line('teal', 'check', t.note || 'Income', `Received ${money(t.amount)}`))}
-      ${day.paid.map((t) => line('teal', 'check', t.note || 'Bill', `Paid ${money(t.amount)}`))}
+      ${day.income.map((x, i) => line('income', x.source.name, `Expected ${money(x.source.amount)}`, x.current && html`<button type="button" class="small" key=${i} onClick=${() => app.open('receive', { source: x.source })}>Record</button>`))}
+      ${day.bills.map((x) => line('bill', x.bill.name, `${money(x.left)} due`, x.current && html`<button type="button" class="small" aria-label=${`Pay ${x.bill.name}`} onClick=${() => app.open('pay', { bill: x.bill })}>Pay</button>`))}
+      ${day.goals.map((g) => line('goals', g.name, 'Target date'))}
+      ${day.received.map((t) => line('check', t.note || 'Income', `Received ${money(t.amount)}`))}
+      ${day.paid.map((t) => line('check', t.note || 'Bill', `Paid ${money(t.amount)}`))}
     </ul>`}
     ${day?.spent > 0 && html`<p class="agenda-total"><span>Total spent</span><strong class="num">${money(day.spent)}</strong></p>`}
   </section>`;

@@ -41,7 +41,8 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `public/assistant.js` | The assistant's rules |
 | `public/app.js`, `pages.js`, `sheets.js`, `chat.js`, `account.js` | The interface, in React without a build step |
 | `public/ui.js`, `brand.js` | Building blocks and the logo |
-| `public/style.css`, `look.css` | Colors, layout and forms, then the Montra look |
+| `public/style.css` | Colors, type, layout and forms |
+| `public/checks.js` | Checks and warnings that depend on your own records |
 | `public/calendar.js`, `calendar-data.js` | The calendar and pinned notes, and what goes on each day |
 | `public/choices.js` | The income, bill and goal options in the dropdowns |
 | `public/billpicker.js` | Choosing several bills at once |
@@ -85,4 +86,4 @@ Set these environment variables if you need them:
 - `SIGNUP_CODE`: the invite code, used only when `INVITE_ONLY` is `true`
 - `TIME_ZONE`: decides when a new day starts (default `Asia/Manila`)
 
-Icons are from Phosphor (MIT License). The Manrope font is included under the SIL Open Font License (`public/fonts/OFL.txt`). React and htm are in `public/vendor/`.
+Icons are from Phosphor (MIT License). The Commissioner font is included under the SIL Open Font License (`public/fonts/OFL.txt`). React and htm are in `public/vendor/`.

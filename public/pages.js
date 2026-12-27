@@ -1,8 +1,9 @@
 // The four main pages, plus profile.
 import { html, useEffect, useState } from './react.js';
-import { Amount, Badge, Donut, Empty, Facts, Icon, Meter, Section, Tabs } from './ui.js';
-import { dueIn, fullDate, longDate, money, shortDate } from './format.js';
-import { amountDue, goalProgress, paidTowards } from './money.js';
+import { Amount, Badge, Empty, Icon, Meter, Section, Statement, Tabs } from './ui.js';
+import { dueIn, fullDate, longDate, money, parseMoney, shortDate, symbol } from './format.js';
+import { cycleEnded } from './checks.js';
+import { amountDue, paidTowards } from './money.js';
 import { lookAhead } from './calendar-data.js';
 import { WeekStrip, inDays } from './calendar.js';
 import { suggestions } from './assistant.js';
@@ -15,45 +16,44 @@ const everyName = { weekly: 'Weekly', semimonthly: 'Twice a month', monthly: 'Mo
 
 const wholePeso = (amount) => Math.floor(amount / 100) * 100;
 
-/** Drag the slider to see what spending an amount today would leave. Nothing is saved until it's added. */
-function TryAmount({ app }) {
+/** Type a price to see what buying it today would leave. Nothing is saved until it's added. */
+function TryAmount({ app, price, setPrice }) {
   const { view } = app;
-  const step = view.safe > 5000000 ? 10000 : view.safe > 500000 ? 5000 : 1000;
-  const max = Math.floor(view.safe / step) * step;
-  const [amount, setAmount] = useState(0);
-  useEffect(() => setAmount(0), [view.safe]);
-  if (max < step * 2) return null;
+  const amount = parseMoney(price) || 0;
   const left = view.safe - amount;
-  return html`<div class="try"><label for="try">What if I spend <strong class="num">${money(amount)}</strong> today?</label>
-    <input id="try" type="range" min="0" max=${max} step=${step} value=${amount} style=${{ '--at': `${(amount / max) * 100}%` }} aria-valuetext=${`${money(amount)}. ${money(wholePeso(left / view.days))} left per day`} onChange=${(e) => setAmount(Number(e.target.value))} />
-    <div class="try-result"><span><strong class="num">${money(wholePeso(left / view.days))}</strong> left per day</span>
-      ${amount > 0 && html`<button type="button" class="small gold" onClick=${() => app.open('transaction', { draft: { type: 'expense', amount } })}>Add as Expense</button>`}</div></div>`;
+  return html`<form class="try" onSubmit=${(e) => { e.preventDefault(); if (amount) app.open('transaction', { draft: { type: 'expense', amount } }); }}>
+    <label for="try">Thinking of buying something?</label>
+    <div class="try-row"><span class="with-symbol"><span aria-hidden="true">${symbol()}</span><input id="try" inputMode="decimal" autoComplete="off" placeholder="Enter the price" value=${price} onChange=${(e) => setPrice(e.target.value.replace(/[^\d.,]/g, ''))} /></span>
+      <button disabled=${!amount}>Add as Expense</button></div>
+    <p aria-live="polite">${!amount ? 'See what it leaves you before you pay.' : left >= 0
+      ? html`Leaves <strong class="num">${money(left)}</strong>, or <strong class="num">${money(wholePeso(left / view.days))}</strong> a day.`
+      : html`That is <strong class="num">${money(-left)}</strong> more than you can safely spend.`}</p></form>`;
 }
 
-function Summary({ app }) {
+/** The answer to "how much can I spend?", with the working shown beside it. Sits in the Home header. */
+export function Summary({ app }) {
   const { view } = app;
-  const [active, setActive] = useState(null);
+  const [price, setPrice] = useState('');
+  useEffect(() => setPrice(''), [view.safe]);
   const short = view.safe < 0;
-  const base = Math.max(1, view.cash, view.reserved + view.to_save);
-  const parts = [
-    ['bills', 'Bills', view.reserved, `Set aside for ${view.due.length} upcoming ${view.due.length === 1 ? 'bill' : 'bills'}`],
-    ['savings', 'Savings goals', view.to_save, 'Still planned for your goals this cycle'],
-    ['safe', 'Safe to spend', Math.max(0, view.safe), `Yours to use until ${shortDate(view.until)}`],
-  ];
-  const shown = parts.find(([id]) => id === active);
+  const wanted = Math.min(Math.max(0, view.safe), parseMoney(price) || 0);
+  const whole = Math.max(1, view.cash, view.reserved + view.to_save);
+  const bar = [['bills', view.reserved], ['savings', view.to_save], ['wanted', wanted], ['safe', Math.max(0, view.safe) - wanted]];
   return html`<section class="summary" aria-labelledby="safe">
     <div class="safe">
-      <h2 id="safe">${short ? 'Shortfall' : 'Safe to Spend'}</h2>
-      <p class="figure"><${Amount} value=${Math.abs(view.safe)} /></p>
-      <p>${short ? `Bills and savings due by ${shortDate(view.until)} exceed your balance.` : `${money(wholePeso(view.per_day))} per day until ${shortDate(view.until)}`}</p>
-      <${TryAmount} app=${app} />
+      <h2 id="safe">${short ? 'Short by' : `Safe to spend until ${shortDate(view.until)}`}</h2>
+      <p class="figure num">${money(Math.abs(view.safe))}</p>
+      <p>${short ? `Bills and savings due by ${shortDate(view.until)} are more than your balance.` : view.days === 1 ? 'For today' : `${money(wholePeso(view.per_day))} a day for ${view.days} days`}</p>
+      ${view.safe > 0 && html`<${TryAmount} app=${app} price=${price} setPrice=${setPrice} />`}
     </div>
-    <div class="split">
-      <button type="button" class="cash" onClick=${() => app.open('cash')}><span>Current Balance</span><b class="sr">Update</b><strong><${Amount} value=${view.cash} /></strong></button>
-      <div class=${`bar ${active ? 'picking' : ''}`} aria-hidden="true">${parts.map(([id, , value]) => value > 0 && html`<i key=${id} class=${`${id} ${active === id ? 'active' : ''}`} style=${{ width: `${(value / base) * 100}%` }} />`)}</div>
-      <div class="parts">${parts.map(([id, name, value]) => html`<button type="button" key=${id} aria-pressed=${active === id} onClick=${() => setActive(active === id ? null : id)} onMouseEnter=${() => setActive(id)} onMouseLeave=${() => setActive(null)}>
-        <span><i class=${id} aria-hidden="true" />${name}</span><strong><${Amount} value=${value} /></strong></button>`)}</div>
-      <p class="part-note" aria-live="polite">${shown ? shown[3] : 'Select a part to see what it covers.'}</p>
+    <div class="working">
+      <${Statement} rows=${[
+        ['cash', 'Current balance', view.cash, () => app.open('cash'), 'Update your balance'],
+        ['bills', 'Upcoming bills', -view.reserved, () => app.go('budget', 'bills'), 'View bills'],
+        ['savings', 'Planned savings', -view.to_save, () => app.go('goals'), 'View goals'],
+        ['safe', short ? 'Short by' : 'Safe to spend', Math.abs(view.safe)],
+      ]} />
+      <div class="bar" aria-hidden="true">${bar.map(([id, value]) => value > 0 && html`<i key=${id} class=${id} style=${{ width: `${(value / whole) * 100}%` }} />`)}</div>
     </div>
   </section>`;
 }
@@ -62,10 +62,9 @@ function Summary({ app }) {
 function LookAhead({ app }) {
   const list = lookAhead(app.state, app.view);
   if (!list.length) return null;
-  const looks = { income: ['income', 'gold'], note: ['pin', 'wine'], goal: ['goals', 'teal'] };
-  return html`<section class="ahead" aria-label="Looking ahead">${list.map((item) => html`<button type="button" key=${item.kind} class=${looks[item.kind][1]} onClick=${() => { app.setDay(item.date); app.go('calendar'); }}>
-    <${Badge} icon=${looks[item.kind][0]} tone=${looks[item.kind][1]} /><span class="grow"><small>${{ income: 'Next income', note: 'Coming up', goal: 'Goal date' }[item.kind]}</small><strong>${item.title}</strong></span>
-    <span class="count"><strong>${item.days}</strong><small>${item.days === 1 ? 'day' : 'days'}</small></span></button>`)}</section>`;
+  return html`<${Section} title="Looking Ahead"><ul class="rows">${list.map((item) => html`<li key=${item.kind}><button type="button" class="row" onClick=${() => { app.setDay(item.date); app.go('calendar'); }}>
+    <${Badge} icon=${{ income: 'income', note: 'pin', goal: 'goals' }[item.kind]} /><span class="grow"><strong>${item.title}</strong><small>${{ income: 'Next income', note: 'Note', goal: 'Goal date' }[item.kind]}, ${shortDate(item.date)}</small></span>
+    <span class="num">${inDays(item.days)}</span></button></li>`)}</ul><//>`;
 }
 
 const Actuals = ({ view }) => html`<dl class="actuals">
@@ -85,7 +84,7 @@ const amountOf = (t) => `${t.type === 'income' ? '+' : '−'}${money(t.amount)}`
 const TransactionRow = ({ app, t, dated }) => {
   const category = t.bill_due ? 'Bill payment' : t.type === 'income' ? 'Income' : app.state.categories.find((c) => c.id === t.category_id)?.name ?? 'Uncategorized';
   const name = t.note || category;
-  return html`<li><button type="button" class="row" onClick=${() => app.open('transaction', { draft: t })}><${Badge} name=${`${name} ${category}`} icon=${t.type === 'income' ? 'income' : undefined} tone=${t.type === 'income' ? 'teal' : undefined} />
+  return html`<li><button type="button" class="row" onClick=${() => app.open('transaction', { draft: t })}><${Badge} name=${`${name} ${category}`} icon=${t.type === 'income' ? 'income' : undefined} />
     <span class="grow"><strong>${name}</strong><small>${[dated && shortDate(t.date), name !== category && category].filter(Boolean).join(', ') || ' '}</small></span>
     <span class=${`num ${t.type === 'income' ? 'in' : ''}`}>${amountOf(t)}</span><b class="sr">Edit</b></button></li>`;
 };
@@ -93,42 +92,43 @@ const TransactionRow = ({ app, t, dated }) => {
 function Insight({ app }) {
   const [item] = suggestions(app.state, app.view);
   if (!item) return null;
-  return html`<section class="insight" aria-label="Suggestion"><${Badge} icon="assistant" tone="teal" />
+  return html`<section class="insight" aria-label="Suggestion"><${Badge} icon="assistant" />
     <div><h2>${item.title}</h2><p>${item.brief}</p></div>
     ${item.action && html`<button type="button" class="small" onClick=${() => doAction(app, item.action)}>${item.action.label}</button>`}
   </section>`;
 }
 
+/** Shown to new people, and beside the sign-in form. */
+export const EXAMPLE = [['cash', 'Current balance', 1000000], ['bills', 'Upcoming bills', -400000], ['savings', 'Planned savings', -150000], ['safe', 'Safe to spend', 450000]];
+
 /** A new account sees only what to do next, not a page of zeros. */
 function Start({ app }) {
   const todo = [
-    ['income', 'gold', 'Add your income', 'Salary, allowance or any other source', () => app.open('income')],
-    ['bill', 'wine', 'Add your monthly bills', 'Select them from a list and set each amount', () => app.open('bills')],
-    ['goals', 'teal', 'Create a savings goal', 'Emergency fund, travel, education and more', () => app.open('goal')],
-    ['pin', 'sky', 'Pin a note to your calendar', 'A plan, a reminder or something to look forward to', () => app.open('note', { note: { date: app.state.today } })],
+    ['income', 'Add your income', 'Salary, allowance or any other source', () => app.open('income')],
+    ['bill', 'Add your monthly bills', 'Select them from a list and set each amount', () => app.open('bills')],
+    ['goals', 'Create a savings goal', 'Emergency fund, travel, education and more', () => app.open('goal')],
+    ['pin', 'Pin a note to your calendar', 'A plan, a reminder or something to look forward to', () => app.open('note', { note: { date: app.state.today } })],
   ];
   return html`<div class="first"><div class="start"><h2>Get Started</h2>
     <p class="lead">Add a few details and Montra will calculate how much you can safely spend.</p>
-    <ol>${todo.map(([icon, tone, title, text, open]) => html`<li key=${title}><button type="button" onClick=${open}><${Badge} icon=${icon} tone=${tone} /><span class="grow"><strong>${title}</strong><small>${text}</small></span><${Icon} name="next" size="18" /></button></li>`)}</ol>
+    <ol>${todo.map(([icon, title, text, open]) => html`<li key=${title}><button type="button" onClick=${open}><${Badge} icon=${icon} /><span class="grow"><strong>${title}</strong><small>${text}</small></span><${Icon} name="next" size="18" /></button></li>`)}</ol>
     <div class="buttons"><button type="button" class="primary" onClick=${() => app.guided()}>Start Guided Setup</button></div></div>
-    <section class="how" aria-labelledby="how"><h2 id="how">How It Works</h2><p>An example with sample amounts</p>
-      <dl><div><dt><i class="has" aria-hidden="true" />Money you have</dt><dd class="num">${money(1000000)}</dd></div>
-        <div><dt><i class="bills" aria-hidden="true" />Upcoming bills</dt><dd class="num">−${money(400000)}</dd></div>
-        <div><dt><i class="savings" aria-hidden="true" />Savings</dt><dd class="num">−${money(150000)}</dd></div>
-        <div class="total"><dt><i class="safe" aria-hidden="true" />Safe to spend</dt><dd class="num">${money(450000)}</dd></div></dl>
+    <section class="how" aria-labelledby="how"><h2 id="how">How Montra Works It Out</h2><p>An example with sample amounts</p>
+      <${Statement} rows=${EXAMPLE} />
       <p>Bills and savings are set aside first, so what is left is yours to use.</p></section></div>`;
 }
 
 export function Home({ app }) {
   const { state, view } = app;
   if (!state.transactions.length && !state.bills.length && !state.income.length && !state.goals.length && !state.notes.length && !view.cash) return html`<${Start} app=${app} />`;
+  const ended = cycleEnded(state, view);
   const expected = state.income.filter((s) => s.next_date && s.next_date <= state.today);
   const all = (label, to, tab) => html`<button type="button" class="link" aria-label=${`View all ${label}`} onClick=${() => app.go(to, tab)}>View all</button>`;
   return html`
-    <${Summary} app=${app} />
+    ${ended && html`<div class="notice"><p>Your budget cycle ended on <strong>${shortDate(view.cycle.end)}</strong>.</p>
+      <button type="button" class="small" onClick=${() => app.open('cycle', { renew: true })}>Start New Cycle</button></div>`}
     ${expected.map((s) => html`<div class="notice" key=${s.id}><p>Have you received your <strong>${s.name}</strong>? It was expected ${s.next_date === state.today ? 'today' : `on ${shortDate(s.next_date)}`}.</p>
       <button type="button" class="small" onClick=${() => app.open('receive', { source: s })}>Record Income</button></div>`)}
-    <${LookAhead} app=${app} />
     <${WeekStrip} app=${app} />
     <${Insight} app=${app} />
     <div class="columns">
@@ -143,6 +143,7 @@ export function Home({ app }) {
         <//>
       </div>
       <div>
+        <${LookAhead} app=${app} />
         <${Section} title=${cycleName[view.cycle.type]}><${Actuals} view=${view} />
           ${view.everyday_plan > 0 && html`<div class="used"><p><span>Budget used</span><span class="num">${money(view.everyday_spent)} of ${money(view.everyday_plan)}</span></p>
             <${Meter} value=${view.everyday_spent} max=${view.everyday_plan} label="Budget used" tone=${view.everyday_spent > view.everyday_plan ? 'over' : ''} /></div>`}
@@ -160,24 +161,19 @@ export function Home({ app }) {
 
 function Plan({ app }) {
   const { view } = app;
-  const [active, setActive] = useState(null);
   const parts = [
-    { id: 'bills', name: 'Bills', value: view.bills_plan, actual: view.bills_paid, word: 'paid' },
-    { id: 'spending', name: 'Spending', value: view.everyday_plan, actual: view.everyday_spent, word: 'spent' },
-    { id: 'savings', name: 'Savings', value: view.savings_plan, actual: view.savings_plan - view.to_save, word: 'saved' },
-  ];
-  const planned = parts.reduce((t, x) => t + x.value, 0);
-  const actual = parts.reduce((t, x) => t + x.actual, 0);
-  const shown = parts.find((x) => x.id === active) ?? { name: 'Total budget', value: planned, actual, word: 'used' };
+    ['Bills', view.bills_plan, view.bills_paid, 'paid', () => app.go('budget', 'bills')],
+    ['Everyday spending', view.everyday_plan, view.everyday_spent, 'spent', () => app.go('budget', 'transactions')],
+    ['Savings', view.savings_plan, view.savings_plan - view.to_save, 'saved', () => app.go('goals')],
+  ].filter(([, plan, actual]) => plan + actual > 0);
   return html`
-    ${planned + actual > 0 && html`<section class="overview" aria-label="Budget summary">
-      <${Donut} parts=${parts} active=${active}><small>${shown.name}</small><strong class="num">${money(shown.value)}</strong><small>${shown.value ? `${Math.round((shown.actual / shown.value) * 100)}% ${shown.word}` : 'No budget'}</small><//>
-      <div class="overview-list">${parts.map((x) => html`<button type="button" key=${x.id} aria-pressed=${active === x.id} onClick=${() => setActive(active === x.id ? null : x.id)} onMouseEnter=${() => setActive(x.id)} onMouseLeave=${() => setActive(null)}>
-          <span class="line"><i class=${x.id} aria-hidden="true" /><span class="grow">${x.name}</span><span class="num"><strong>${money(x.actual)}</strong> of ${money(x.value)}</span></span>
-          <${Meter} value=${x.actual} max=${x.value} label=${`${x.name} ${x.word}`} tone=${x.actual > x.value ? 'over' : x.id} /></button>`)}
-        ${view.unplanned < 0 && html`<p class="hint">Category budgets exceed your safe-to-spend amount by ${money(-view.unplanned)}.</p>`}
-        ${view.unplanned > 0 && view.everyday_plan > 0 && html`<p class="hint">${money(view.unplanned)} is not assigned to a category.</p>`}</div>
-    </section>`}
+    ${parts.length > 0 && html`<${Section} title="Plan for This Cycle"><ul class="rows">
+      ${parts.map(([name, plan, actual, word, open]) => html`<li key=${name}><button type="button" class="row stack" onClick=${open}>
+        <span class="line"><span class="grow"><strong>${name}</strong></span><span class="num">${money(actual)} <small>${word}${plan > 0 ? ` of ${money(plan)}` : ''}</small></span></span>
+        ${plan > 0 && html`<${Meter} value=${actual} max=${plan} label=${`${name} ${word}`} tone=${actual > plan ? 'over' : ''} />`}
+        <small class=${actual > plan ? 'late' : ''}>${plan <= 0 ? 'No budget set' : actual > plan ? `${money(actual - plan)} over` : actual === plan ? 'Complete' : `${money(plan - actual)} left`}</small></button></li>`)}</ul>
+      ${view.unplanned < 0 && html`<p class="hint">Your category budgets are ${money(-view.unplanned)} more than you can safely spend.</p>`}
+      ${view.unplanned > 0 && view.everyday_plan > 0 && html`<p class="hint">${money(view.unplanned)} is not assigned to a category.</p>`}<//>`}
     <${Section} title="Categories" action=${html`<button type="button" class="link" onClick=${() => app.open('category')}>Add Category</button>`}>
       ${view.categories.length ? html`<ul class="rows">${view.categories.map((c) => html`<li key=${c.id}><button type="button" class="row stack" onClick=${() => app.open('category', { category: app.state.categories.find((x) => x.id === c.id) })}>
           <span class="line"><${Badge} name=${c.name} /><span class="grow">${c.name}</span>${c.cycle_plan ? html`<span class="num">${money(c.spent)} <small>of ${money(c.cycle_plan)}</small></span>` : html`${c.spent > 0 && html`<span class="num">${money(c.spent)}</span>`}<span class="set">Set Budget</span>`}</span>
@@ -236,7 +232,7 @@ function Bills({ app }) {
         const amount = amountDue(b);
         const due = view.due.find((d) => d.bill.id === b.id && d.current);
         const settled = !due && b.payments_made > 0;
-        return html`<li class="row" key=${b.id}><${Badge} name=${b.name} tone=${kind === 'installment' ? 'wine' : undefined} icon=${kind === 'installment' ? 'card' : undefined} />
+        return html`<li class="row" key=${b.id}><${Badge} name=${b.name} icon=${kind === 'installment' ? 'card' : undefined} />
           <button type="button" class="plain grow" onClick=${() => app.open('bill', { bill: b })}><strong>${b.name}</strong><b class="sr">Edit</b>
             <small class=${due?.days < 0 ? 'late' : due?.days <= 3 ? 'soon' : ''}>${settled ? `Paid. Next due ${shortDate(b.due_date)}` : due ? dueIn(due.days, due.due) : `Due ${fullDate(b.due_date)}`}${paid > 0 ? `, ${money(paid)} paid so far` : ''}</small>
             ${(kind === 'installment' || b.repeats !== 'monthly') && html`<small>${kind === 'installment' ? `Payment ${b.payments_made + 1} of ${b.payments}` : everyName[b.repeats]}</small>`}</button>
@@ -248,7 +244,7 @@ function Bills({ app }) {
 }
 
 const Income = ({ app }) => html`
-  ${app.state.income.length ? html`<ul class="rows">${app.state.income.map((s) => html`<li class="row" key=${s.id}><${Badge} icon="income" tone="gold" />
+  ${app.state.income.length ? html`<ul class="rows">${app.state.income.map((s) => html`<li class="row" key=${s.id}><${Badge} icon="income" />
       <button type="button" class="plain grow" onClick=${() => app.open('income', { source: s })}><strong>${s.name}</strong><b class="sr">Edit</b>
         <small>${s.next_date ? `${everyName[s.repeats]}, next on ${shortDate(s.next_date)}` : everyName[s.repeats]}</small></button>
       <span class="num">${money(s.amount)}</span><button type="button" class="small" aria-label=${`Record ${s.name}`} onClick=${() => app.open('receive', { source: s })}>Record</button></li>`)}</ul>`
@@ -269,28 +265,18 @@ export function Budget({ app }) {
 // ---------- Goals ----------
 
 function GoalCard({ app, g }) {
-  const { view, state } = app;
-  const [plan, setPlan] = useState(g.plan ?? 0);
-  useEffect(() => setPlan(g.plan ?? 0), [g.plan]);
-  const goal = state.goals.find((x) => x.id === g.id);
+  const goal = app.state.goals.find((x) => x.id === g.id);
   const percent = Math.min(100, Math.floor((g.saved / g.target) * 100));
-  const step = g.left > 1000000 ? 10000 : 5000;
-  const max = Math.ceil(Math.min(g.left, Math.max((g.plan ?? 0) * 3, (g.suggested ?? 0) * 2, 500000)) / step) * step;
-  const tried = goalProgress(state, { ...goal, plan }, view.cycle);
-  const changed = plan !== (g.plan ?? 0);
-  const save = () => app.act('Monthly contribution updated', 'PUT', 'plans', { categories: [], goals: [{ id: g.id, plan }] }).catch((error) => app.say(error.message));
   return html`<article>
-    <div class="goal-top"><div class="ring" style=${{ '--p': `${percent}%` }} role="img" aria-label=${`${percent}% saved`}><${Badge} name=${g.name} /></div>
-      <div class="grow"><h2>${g.name}</h2><p class="goal-figure"><strong><${Amount} value=${g.saved} /></strong> of ${money(g.target)}</p></div>
+    <div class="goal-top"><${Badge} name=${g.name} /><h2 class="grow">${g.name}</h2>
       <button type="button" class="icon-button" aria-label=${`Edit ${g.name}`} onClick=${() => app.open('goal', { goal })}><${Icon} name="edit" size="18" /></button></div>
-    ${g.left === 0 ? html`<p class="reached"><${Icon} name="check" size="20" />Goal reached. Well done!</p>` : html`<div class="plan-slider">
-      <label for=${`plan-${g.id}`}><span>Monthly contribution</span><strong class="num">${money(plan)}</strong></label>
-      <input id=${`plan-${g.id}`} type="range" min="0" max=${max} step=${step} value=${plan} style=${{ '--at': `${Math.min(100, (plan / max) * 100)}%` }} aria-valuetext=${`${money(plan)} a month${tried.finish ? `, done by ${shortDate(tried.finish, true)}` : ''}`} onChange=${(e) => setPlan(Number(e.target.value))} />
-      <p aria-live="polite">${tried.finish ? html`Done by <strong>${shortDate(tried.finish, true)}</strong>${g.deadline ? (tried.late ? html`, <span class="soon">after your ${shortDate(g.deadline, true)} target</span>` : ', on track for your target') : ''}` : 'Slide to see when you would reach this goal.'}</p>
-    </div>`}
-    <div class="buttons">${changed ? html`<button type="button" class="small primary" onClick=${save}>Save ${money(plan)} Monthly</button><button type="button" class="link" onClick=${() => setPlan(g.plan ?? 0)}>Reset</button>`
-      : html`${g.left > 0 && html`<button type="button" class="small primary" onClick=${() => app.open('move', { goal: g, direction: 'in' })}>${g.still_to_save ? `Add ${money(g.still_to_save)}` : 'Add Money'}</button>`}
-        ${g.saved > 0 && html`<button type="button" class="link" onClick=${() => app.open('move', { goal: g, direction: 'out' })}>Withdraw</button>`}`}</div>
+    <div class="goal-figure"><p><strong class="num">${money(g.saved)}</strong> of ${money(g.target)}</p><span class="num">${percent}%</span></div>
+    <${Meter} value=${g.saved} max=${g.target} label=${g.name} />
+    ${g.left === 0 ? html`<p class="reached"><${Icon} name="check" size="18" />Goal reached</p>` : html`<p class="goal-plan">${g.plan
+      ? html`${money(g.plan)} a month reaches it in <strong>${shortDate(g.finish, true)}</strong>${g.deadline ? (g.late ? html`, <span class="soon">after your ${shortDate(g.deadline, true)} target</span>` : ', in time for your target') : ''}.`
+      : html`${g.suggested ? `Save ${money(g.suggested)} a month to reach it by ${shortDate(g.deadline, true)}.` : 'No monthly contribution yet.'} <button type="button" class="link" onClick=${() => app.open('goal', { goal })}>Set Contribution</button>`}</p>`}
+    <div class="buttons">${g.left > 0 && html`<button type="button" class="small primary" onClick=${() => app.open('move', { goal: g, direction: 'in' })}>Add Money</button>`}
+      ${g.saved > 0 && html`<button type="button" class="small" onClick=${() => app.open('move', { goal: g, direction: 'out' })}>Withdraw</button>`}</div>
   </article>`;
 }
 
@@ -299,9 +285,9 @@ export function Goals({ app }) {
   const target = view.goals.reduce((t, g) => t + g.target, 0);
   return html`
     <section class="saved"><div><h2>Total Saved</h2><p class="figure"><${Amount} value=${view.protected_savings} /></p>${target > 0 && html`<p>of ${money(target)} across ${view.goals.length} ${view.goals.length === 1 ? 'goal' : 'goals'}</p>`}</div>
-      <button type="button" class="gold" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button></section>
+      <button type="button" class="primary with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button></section>
     ${view.goals.length ? html`<div class="goal-list">${view.goals.map((g) => html`<${GoalCard} key=${g.id} app=${app} g=${g} />`)}</div>`
-      : html`<div class="invite"><${Badge} icon="goals" tone="teal" /><h2>What are you saving for?</h2><p>Set a target, then slide to see when you could reach it.</p></div>`}`;
+      : html`<div class="invite"><${Badge} icon="goals" /><h2>What are you saving for?</h2><p>Set a target and Montra works out when you could reach it.</p></div>`}`;
 }
 
 // ---------- Assistant ----------

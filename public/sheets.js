@@ -2,10 +2,11 @@
 import { html, useState } from './react.js';
 import { Facts, Form, Sheet } from './ui.js';
 import { fullDate, money, parseMoney, shortDate } from './format.js';
-import { addMonths } from './dates.js';
+import { addDays, addMonths, daysBetween } from './dates.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
-import { amountDue, paidTowards, purchase } from './money.js';
+import { amountDue, goalProgress, paidTowards, purchase } from './money.js';
+import { duplicateName, mustBeFuture, notFuture, pastDue, savingProblem, savingWarning, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
 const categoryField = (state) => ({
@@ -16,14 +17,15 @@ const categoryField = (state) => ({
 function Transaction({ app, draft = {} }) {
   const { state } = app;
   const editing = Boolean(draft.id);
+  const before = editing ? state.transactions.find((t) => t.id === draft.id) : undefined;
   return html`<${Form}
     initial=${{ type: 'expense', date: state.today, ...draft }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
     fields=${[
       ...(draft.bill_due ? [] : [{ name: 'type', label: 'Type', kind: 'choice', options: [['expense', 'Expense'], ['income', 'Income']] }]),
-      { name: 'amount', label: 'Amount', kind: 'money', required: true },
+      { name: 'amount', label: 'Amount', kind: 'money', required: true, warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
       { ...categoryField(state), show: (v) => v.type !== 'income' && !draft.bill_due },
       { name: 'note', label: 'Description', max: 120 },
-      { name: 'date', label: 'Date', kind: 'date', required: true },
+      { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)) },
     ]}
     onSubmit=${(v) => app.act(editing ? 'Changes saved' : v.type === 'income' ? 'Income added' : 'Expense added', editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`, { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v })}
     remove=${editing && {
@@ -42,12 +44,12 @@ function Bill({ app, bill = {} }) {
     submit=${editing ? 'Save Changes' : 'Add'}
     fields=${[
       ...(bill.kind === 'installment' ? [] : [{ name: 'kind', label: 'Type', kind: 'choice', options: kinds }]),
-      named(bill.kind === 'installment' ? 'Item' : 'Bill Name'),
+      { ...named(bill.kind === 'installment' ? 'Item' : 'Bill Name'), warn: duplicateName(state.bills, 'a bill', bill.id) },
       { name: 'amount', label: 'Amount', kind: 'money', required: true, show: (v) => !parts(v) },
       { name: 'price', label: 'Item Price', kind: 'money', required: true, show: parts },
       { name: 'fees', label: 'Fees and Interest', kind: 'money', zero: true, hint: 'As stated in the seller’s terms. Leave blank if there are none.', show: parts },
       { name: 'payments', label: 'Number of Monthly Payments', kind: 'number', required: true, show: parts, check: (v) => (Number(v) >= 2 && Number(v) <= 60 && Number.isInteger(Number(v)) ? '' : 'Enter a number from 2 to 60.') },
-      { name: 'due_date', label: 'Due Date', kind: 'date', required: true },
+      { name: 'due_date', label: 'Due Date', kind: 'date', required: true, warn: pastDue(state.today) },
       { name: 'repeats', label: 'Frequency', kind: 'select', quiet: true, options: [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['never', 'One time']], show: (v) => !parts(v) },
     ]}
     onSubmit=${(v) => app.act(editing ? 'Changes saved' : `${v.name.trim()} added`, editing ? 'PUT' : 'POST', `bills${editing ? `/${bill.id}` : ''}`, { category_id: bill.category_id ?? null, kind: bill.kind, ...v })}
@@ -71,7 +73,7 @@ function Pay({ app, bill }) {
     <${Form} key=${part} submit="Record Payment" initial=${{ amount: part ? undefined : left, date: state.today }}
       fields=${[
         ...(part ? [{ name: 'amount', label: 'Amount Paid', kind: 'money', required: true, check: (v) => (parseMoney(v) > left ? `Amount must not exceed ${money(left)}.` : '') }] : []),
-        { name: 'date', label: 'Payment Date', kind: 'date', required: true },
+        { name: 'date', label: 'Payment Date', kind: 'date', required: true, latest: state.today, check: notFuture(state.today) },
       ]}
       secondary=${html`<button type="button" class="link" onClick=${() => setPart(!part)}>${part ? 'Pay in full' : 'Make a partial payment'}</button>`}
       onSubmit=${(v) => app.act(v.amount && v.amount < left ? 'Partial payment recorded' : `${bill.name} paid`, 'POST', `bills/${bill.id}/pay`, { amount: left, ...v })} />
@@ -108,45 +110,61 @@ const Income = ({ app, source = {} }) => html`<${Form}
 const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initial=${{ amount: source.amount, date: app.state.today }}
   fields=${[
     { name: 'amount', label: 'Amount Received', kind: 'money', required: true },
-    { name: 'date', label: 'Date Received', kind: 'date', required: true },
+    { name: 'date', label: 'Date Received', kind: 'date', required: true, latest: app.state.today, check: notFuture(app.state.today) },
   ]}
   onSubmit=${(v) => app.act(`${source.name} added`, 'POST', `income/${source.id}/receive`, v)} />`;
 
-const Goal = ({ app, goal = {} }) => html`<${Form} initial=${goal} submit=${goal.id ? 'Save Changes' : 'Add Goal'}
-  fields=${[
-    ...(goal.id ? [named('Goal Name')] : goalFields),
-    { name: 'target', label: 'Target Amount', kind: 'money', required: true },
-    ...(goal.id ? [] : [{ name: 'saved', label: 'Amount Already Saved', kind: 'money' }]),
-    { name: 'plan', label: 'Monthly Contribution', kind: 'money' },
-    { name: 'deadline', label: 'Target Date', kind: 'date' },
-  ]}
-  onSubmit=${(v) => { const ready = goal.id ? v : goalName(v); return app.act(goal.id ? 'Changes saved' : `${ready.name.trim()} added`, goal.id ? 'PUT' : 'POST', `goals${goal.id ? `/${goal.id}` : ''}`, ready); }}
-  remove=${goal.id && {
-    what: 'Goal', question: `Delete ${goal.name}? Money saved for it returns to your balance.`,
-    run: () => app.act(`${goal.name} deleted`, 'DELETE', `goals/${goal.id}`),
-  }} />`;
+function Goal({ app, goal = {} }) {
+  const { state, view } = app;
+  /** What the numbers typed so far add up to. */
+  const forecast = (v) => {
+    const target = parseMoney(v.target);
+    const plan = parseMoney(v.plan);
+    if (!(target > 0)) return null;
+    const saved = goal.id ? 0 : parseMoney(v.saved) || 0;
+    const { finish, suggested, late, left } = goalProgress({ ...state, moves: goal.id ? state.moves : [{ goal_id: 0, amount: saved, date: '2000-01-01' }] },
+      { id: 0, ...goal, target, plan: plan > 0 ? plan : null, deadline: v.deadline || null }, view.cycle);
+    if (!left) return null;
+    if (finish) return html`<p class=${`forecast ${late ? 'behind' : ''}`} role="status">At this rate you reach it in <strong>${shortDate(finish, true)}</strong>${v.deadline ? (late ? `, after your target date. ${money(suggested ?? left)} a month would make it.` : ', in time for your target date.') : '.'}</p>`;
+    return suggested ? html`<p class="forecast" role="status">Save <strong>${money(suggested)}</strong> a month to reach it by ${shortDate(v.deadline, true)}.</p>` : null;
+  };
+  return html`<${Form} initial=${goal} submit=${goal.id ? 'Save Changes' : 'Add Goal'}
+    fields=${[
+      ...(goal.id ? [named('Goal Name')] : goalFields),
+      { name: 'target', label: 'Target Amount', kind: 'money', required: true },
+      ...(goal.id ? [] : [{ name: 'saved', label: 'Amount Already Saved', kind: 'money', check: (value, v) => (parseMoney(value) > parseMoney(v.target) ? 'Amount already saved cannot exceed the target.' : '') }]),
+      { name: 'plan', label: 'Monthly Contribution', kind: 'money' },
+      { name: 'deadline', label: 'Target Date', kind: 'date', check: mustBeFuture(state.today, goal.deadline) },
+    ]}
+    onSubmit=${(v) => { const ready = goal.id ? v : goalName(v); return app.act(goal.id ? 'Changes saved' : `${ready.name.trim()} added`, goal.id ? 'PUT' : 'POST', `goals${goal.id ? `/${goal.id}` : ''}`, ready); }}
+    remove=${goal.id && {
+      what: 'Goal', question: `Delete ${goal.name}? Money saved for it returns to your balance.`,
+      run: () => app.act(`${goal.name} deleted`, 'DELETE', `goals/${goal.id}`),
+    }}>${forecast}<//>`;
+}
 
 function Bills({ app }) {
   const [rows, setRows] = useState([]);
-  return html`<${BillPicker} rows=${rows} setRows=${setRows} submit=${rows.length > 1 ? `Add ${rows.length} Bills` : 'Add Bill'}
+  return html`<${BillPicker} state=${app.state} rows=${rows} setRows=${setRows} submit=${rows.length > 1 ? `Add ${rows.length} Bills` : 'Add Bill'}
     onSubmit=${(bills) => app.act(bills.length > 1 ? `${bills.length} bills added` : `${bills[0].name} added`, 'POST', 'setup', { bills })} />
     <p class="hint">Paying for an item in parts? <button type="button" class="link" onClick=${() => app.open('bill', { bill: { kind: 'installment' } })}>Add an installment</button></p>`;
 }
 
 const Move = ({ app, goal, direction }) => html`
   <${Facts} facts=${direction === 'in' ? [['Current balance', money(app.view.cash)], ['Planned contribution', money(goal.still_to_save)]] : [['Saved', money(goal.saved)]]} />
-  <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ amount: direction === 'in' ? goal.still_to_save || undefined : undefined }}
-    fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true }]}
+  <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ amount: direction === 'in' && app.view.cash > 0 ? Math.min(goal.still_to_save, app.view.cash) || undefined : undefined }}
+    fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, check: savingProblem(goal, app.view.cash, direction),
+      warn: (value) => (direction === 'in' ? savingWarning(goal, app.view, value) : '') }]}
     onSubmit=${(v) => app.act(direction === 'in' ? 'Added to savings' : 'Moved back to cash', 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
   <p class="hint">${direction === 'in' ? 'This amount is set aside and is not counted as an expense.' : 'This amount returns to your current balance.'}</p>`;
 
-const Cycle = ({ app }) => html`<${Form} initial=${app.state.settings} submit="Save Changes"
+const Cycle = ({ app, renew }) => html`<${Form} initial=${renew ? { ...app.state.settings, cycle_start: app.state.today, cycle_end: addDays(app.state.today, daysBetween(app.state.settings.cycle_start, app.state.settings.cycle_end)) } : app.state.settings} submit="Save Changes"
   fields=${[
     { name: 'cycle_type', label: 'Budget Cycle', kind: 'select', quiet: true, options: [['monthly', 'Monthly'], ['semimonthly', 'Twice a month'], ['weekly', 'Weekly'], ['irregular', 'Irregular income'], ['custom', 'Custom dates']] },
     { name: 'cycle_day', label: 'Start Day of the Month', kind: 'number', required: true, hint: 'For example, the day you’re usually paid.', show: (v) => v.cycle_type === 'monthly', check: (v) => (Number(v) >= 1 && Number(v) <= 28 ? '' : 'Enter a day from 1 to 28.') },
     { name: 'week_start', label: 'Start Day of the Week', kind: 'select', numeric: true, quiet: true, options: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => [i, d]), show: (v) => v.cycle_type === 'weekly' },
     { name: 'cycle_start', label: 'Start Date', kind: 'date', value: app.state.today, required: true, show: (v) => v.cycle_type === 'custom' || v.cycle_type === 'irregular' },
-    { name: 'cycle_end', label: 'End Date', kind: 'date', required: true, show: (v) => v.cycle_type === 'custom' || v.cycle_type === 'irregular' },
+    { name: 'cycle_end', label: 'End Date', kind: 'date', required: true, check: (value, v) => (v.cycle_start && value <= v.cycle_start ? 'End date must be after the start date.' : ''), show: (v) => v.cycle_type === 'custom' || v.cycle_type === 'irregular' },
   ]}
   onSubmit=${(v) => app.act('Budget cycle updated', 'PUT', 'settings', v)} />
   <p class="hint">Plans set per month or per week are adjusted to fit the cycle you choose.</p>`;
@@ -175,8 +193,8 @@ const Plans = ({ app, action }) => html`
     onSubmit=${() => app.act('Plans updated', 'PUT', 'plans', { categories: action.categories.map(({ id, plan }) => ({ id, plan })), goals: action.goals.map(({ id, plan }) => ({ id, plan })) })} />`;
 
 const Erase = ({ app }) => html`
-  <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : 'This removes every transaction, bill, goal, income source and plan. Your account stays.'}</p>
-  <${Form} fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>${app.state.settings.sample ? 'Keep Sample Data' : 'Keep My Records'}</button>`}
+  <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : 'This removes every transaction, bill, goal, income source and plan. Your account stays. You can undo this right after.'}</p>
+  <${Form} danger fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>${app.state.settings.sample ? 'Keep Sample Data' : 'Keep My Records'}</button>`}
     onSubmit=${() => app.act('Records cleared', 'POST', 'erase')} />`;
 
 const Note = ({ app, note = {} }) => html`<${Form} initial=${{ color: 'gold', ...note }} submit=${note.id ? 'Save Changes' : 'Save Note'}
