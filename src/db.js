@@ -64,7 +64,7 @@ const SCHEMA = `
 
 const STARTER_CATEGORIES = ['Food', 'Transport', 'School', 'Load and data', 'Fun', 'Other'];
 
-const VERSION = 4;
+const VERSION = 5;
 
 const MONTRA = `
   ALTER TABLE categories RENAME COLUMN weekly_limit TO plan;
@@ -102,6 +102,17 @@ const MONTRA = `
   CREATE TABLE undo (token TEXT PRIMARY KEY, data TEXT NOT NULL); -- only the latest change
 `;
 
+const NOTES = `
+  CREATE TABLE notes (
+    id    INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    body  TEXT NOT NULL DEFAULT '',
+    date  TEXT, -- the calendar day it is pinned to; empty means not pinned
+    color TEXT NOT NULL DEFAULT 'gold' CHECK (color IN ('gold', 'teal', 'rose', 'sky')),
+    done  INTEGER NOT NULL DEFAULT 0
+  );
+`;
+
 function upgradeToMontra(db, today) {
   const old = db.prepare('SELECT weekly_allowance, week_start FROM settings').get();
   const used = old.weekly_allowance != null || Boolean(db.prepare(`
@@ -128,16 +139,19 @@ export function openDatabase(file, today) {
   if (version >= VERSION) return db;
 
   // Keep an untouched copy of the file from before the upgrade.
-  if (existing && !existsSync(`${file}.before-montra`)) copyFileSync(file, `${file}.before-montra`);
+  if (existing && version < 4 && !existsSync(`${file}.before-montra`)) copyFileSync(file, `${file}.before-montra`);
 
   inTransaction(db, () => {
-    db.exec(SCHEMA);
-    if (!db.prepare('SELECT 1 FROM settings').get()) {
-      db.exec('INSERT INTO settings (id) VALUES (1)');
-      const add = db.prepare('INSERT INTO categories (name) VALUES (?)');
-      for (const name of STARTER_CATEGORIES) add.run(name);
+    if (version < 4) {
+      db.exec(SCHEMA);
+      if (!db.prepare('SELECT 1 FROM settings').get()) {
+        db.exec('INSERT INTO settings (id) VALUES (1)');
+        const add = db.prepare('INSERT INTO categories (name) VALUES (?)');
+        for (const name of STARTER_CATEGORIES) add.run(name);
+      }
+      upgradeToMontra(db, today);
     }
-    upgradeToMontra(db, today);
+    db.exec(NOTES);
     db.exec(`PRAGMA user_version = ${VERSION}`);
   });
   return db;

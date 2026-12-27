@@ -17,7 +17,7 @@ export class InputError extends Error {
 const wrong = (field, message, status = 400) => new InputError(message, status, { [field]: message });
 
 const MAX_AMOUNT = 100_000_000_00; // 100 million, in centavos
-const TABLES = ['settings', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves'];
+const TABLES = ['settings', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves', 'notes'];
 const CURRENCIES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD', 'CAD'];
 
 // ---------- Checking input ----------
@@ -80,6 +80,7 @@ export function createBudget(db, today) {
       goals: all('SELECT * FROM goals ORDER BY id'),
       transactions: all('SELECT * FROM transactions ORDER BY date DESC, id DESC'),
       moves: all('SELECT * FROM goal_moves ORDER BY date DESC, id DESC'),
+      notes: all('SELECT * FROM notes ORDER BY done, date, id'),
     };
   }
 
@@ -103,9 +104,10 @@ export function createBudget(db, today) {
     const row = one('SELECT data FROM undo WHERE token = ?', String(input.token ?? ''));
     if (!row) throw new InputError('That can’t be undone any more, because something changed after it.', 409);
     const copy = JSON.parse(row.data);
+    const tables = TABLES.filter((table) => copy[table]);
     inTransaction(db, () => {
-      for (const table of [...TABLES].reverse()) db.exec(`DELETE FROM ${table}`);
-      for (const table of TABLES) {
+      for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${table}`);
+      for (const table of tables) {
         for (const record of copy[table]) {
           const columns = Object.keys(record); // from the database itself, not from the request
           run(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, ...Object.values(record));
@@ -266,6 +268,24 @@ export function createBudget(db, today) {
     run('INSERT INTO goal_moves (goal_id, amount, date) VALUES (?, ?, ?)', id, direction === 'in' ? amount : -amount, today());
   }
 
+  // ---------- Notes ----------
+
+  function saveNote(id, input) {
+    const values = [text(input.title, 'title', 60), optionalText(input.body, 'body', 500), input.date ? date(input.date) : null,
+      oneOf(input.color ?? 'gold', ['gold', 'teal', 'rose', 'sky'], 'color'), input.done ? 1 : 0];
+    if (id == null) {
+      if (one('SELECT COUNT(*) AS total FROM notes').total >= 500) throw new InputError('You have reached 500 notes. Delete some to add more.');
+      run('INSERT INTO notes (title, body, date, color, done) VALUES (?, ?, ?, ?, ?)', ...values);
+      return;
+    }
+    find('notes', id, 'note');
+    run('UPDATE notes SET title = ?, body = ?, date = ?, color = ?, done = ? WHERE id = ?', ...values, id);
+  }
+  function deleteNote(id) {
+    find('notes', id, 'note');
+    run('DELETE FROM notes WHERE id = ?', id);
+  }
+
   // ---------- Bills, subscriptions and installments ----------
 
   function saveBill(id, input) {
@@ -357,7 +377,7 @@ export function createBudget(db, today) {
   // ---------- Sample month and starting over ----------
 
   function erase() {
-    for (const table of ['transactions', 'goal_moves', 'goals', 'bills', 'income', 'categories']) db.exec(`DELETE FROM ${table}`);
+    for (const table of ['notes', 'transactions', 'goal_moves', 'goals', 'bills', 'income', 'categories']) db.exec(`DELETE FROM ${table}`);
     run("UPDATE settings SET opening_cash = 0, sample = 0, onboarded = 0, cycle_type = 'monthly', cycle_day = 1, preferences = '{}'");
     for (const name of ['Food', 'Transport', 'Health', 'Fun', 'Other']) run('INSERT INTO categories (name) VALUES (?)', name);
   }
@@ -403,6 +423,11 @@ export function createBudget(db, today) {
     for (const [ago, amount] of orders) spend(amount, addDays(payday, -ago), 'Food delivery', category['Additional food orders']);
     for (let i = 0; i < 11; i++) spend(240, addDays(payday, -(2 + i * 2)), 'Ride home', category.Transportation);
 
+    const pin = (...note) => run('INSERT INTO notes (title, body, date, color) VALUES (?, ?, ?, ?)', ...note);
+    pin('Dinner with friends', 'Set aside around ₱600. Split the bill by GCash.', addDays(now, 6), 'rose');
+    pin('Check the electric meter', 'Compare it with last month’s reading.', addDays(now, 2), 'teal');
+    pin('Compare internet plans', 'Ask about promos before the contract renews.', null, 'gold');
+
     const goal = (name, target, deadline, plan, saved) => {
       const id = insert('INSERT INTO goals (name, target, deadline, plan) VALUES (?, ?, ?, ?)', name, peso(target), deadline, peso(plan));
       run('INSERT INTO goal_moves (goal_id, amount, date) VALUES (?, ?, ?)', id, peso(saved), addDays(payday, -40));
@@ -418,7 +443,7 @@ export function createBudget(db, today) {
 
   const changes = {
     saveSettings, saveCategory, deleteCategory, savePlans, saveIncome, deleteIncome, receiveIncome,
-    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveBill, deleteBill, payBill, setUp, erase, loadSample,
+    saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, saveBill, deleteBill, payBill, saveNote, deleteNote, setUp, erase, loadSample,
   };
   return { getState: () => ({ state: getState() }), undo, ...Object.fromEntries(Object.entries(changes).map(([name, fn]) => [name, change(fn)])) };
 }

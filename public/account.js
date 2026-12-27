@@ -1,6 +1,6 @@
 // Signing in, creating an account, first-time setup and account changes.
 import { html, useEffect, useRef, useState } from './react.js';
-import { Form, Sheet, api } from './ui.js';
+import { Badge, Form, Icon, Sheet, api } from './ui.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick } from './choices.js';
 import { emailProblem, passwordProblem, passwordRules, usernameProblem } from './rules.js';
@@ -18,7 +18,8 @@ const confirm = (of) => ({
 });
 
 const Frame = ({ title, children }) => html`<div class="entry">
-  <div class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p><span class="big-coin"><${Mark} size="360" /></span></div>
+  <div class="entry-brand"><${Wordmark} height="34" /><p>Your money. Your lifestyle.</p><div class="art" aria-hidden="true"><span class="coin-a"><${Mark} size="250" /></span><span class="coin-b"><${Mark} size="120" /></span><span class="coin-c"><${Mark} size="74" /></span>
+    <span class="slip slip-a"><i class="badge gold"><${Icon} name="income" size="20" /></i>Payday</span><span class="slip slip-b"><i class="badge wine"><${Icon} name="bill" size="20" /></i>Bills covered</span><span class="slip slip-c"><i class="badge teal"><${Icon} name="plane" size="20" /></i>Next trip</span></div></div>
   <main class="entry-form"><h1>${title}</h1>${children}</main></div>`;
 
 export function Entry({ onEnter, inviteOnly, notice }) {
@@ -123,6 +124,7 @@ export function Welcome({ app }) {
   return html`<div class="welcome"><header><${Wordmark} height="26" /><button type="button" class="link" onClick=${app.signOut}>Sign Out</button></header>
     <main>
       <div class="steps"><p>Step ${step + 1} of ${steps.length}: ${STEPS[step]}</p><div aria-hidden="true">${steps.map((s, i) => html`<i key=${i} class=${i <= step ? 'done' : ''} />`)}</div></div>
+      <${Badge} key=${`b${step}`} icon=${['smile', 'income', 'coin', 'bill', 'goals', 'check'][step]} tone=${['sky', 'gold', 'teal', 'wine', 'teal', 'gold'][step]} />
       <div><h1 ref=${heading} tabIndex="-1">${title}</h1><p class="lead">${intro}</p></div>
       <div key=${step}>${content}</div>
       ${failure && html`<p class="error" role="alert">${failure}</p>`}

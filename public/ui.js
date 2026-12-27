@@ -31,6 +31,30 @@ const ICONS = {
   close: 'M6 6l12 12M18 6 6 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4',
   send: 'M5 12h13M12.500 6.500 18 12l-5.500 5.500',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+  back: 'M15 5l-7 7 7 7',
+  check: 'M5 12.500l4.500 4.500L19 7.500',
+  edit: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
+  pin: 'M9 4h6l-.700 6 3.200 3.500H6.500L9.700 10zM12 13.500V21',
+  income: 'M12 4v12M7 11.500l5 5 5-5M5 20h14',
+  bill: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  house: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z',
+  bolt: 'M13 3 5 13.500h6L10 21l8-10.500h-6z',
+  drop: 'M12 3.500s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z',
+  wifi: 'M3.500 9.500a13 13 0 0 1 17 0M6.500 13a8.500 8.500 0 0 1 11 0M9.500 16.300a4 4 0 0 1 5 0M12 19.500v.100',
+  phone: 'M7.500 3h9v18h-9zM11 18h2',
+  food: 'M7 3v7a2 2 0 0 0 4 0V3M9 12v9M17 3c-2.500 2-2.500 7 0 9v9',
+  car: 'M4 16v-4l2-5h12l2 5v4zM4 16v3M20 16v3M7.500 13.500v.100M16.500 13.500v.100',
+  heart: 'M12 20S4 15 4 9.500A4 4 0 0 1 12 8a4 4 0 0 1 8 1.500C20 15 12 20 12 20z',
+  smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.500 14a4.500 4.500 0 0 0 7 0M9 9.500v.100M15 9.500v.100',
+  book: 'M5 4h6a2 2 0 0 1 1 1 2 2 0 0 1 1-1h6v15h-6l-1 1-1-1H5zM12 5v15',
+  screen: 'M3 5h18v12H3zM9 21h6M12 17v4',
+  bag: 'M5 8h14l1 13H4zM9 8a3 3 0 0 1 6 0',
+  plane: 'M3 13l18-9-6 17-3.500-7zM11.500 14 21 4',
+  shield: 'M12 3l7 3v6c0 5-7 9-7 9s-7-4-7-9V6z',
+  gift: 'M4 9h16v4H4zM6 13v8h12v-8M12 9v12M12 9s-5-1-4-4 4 4 4 4 3-7 4-4-4 4-4 4z',
+  card: 'M3 6h18v12H3zM3 10h18M7 14.500h4',
+  coin: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM10 17V7.500h3a2.700 2.700 0 0 1 0 5.500h-3',
   next: 'M9 5l7 7-7 7',
   down: 'M6 9.500l6 6 6-6',
   eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
@@ -68,6 +92,37 @@ export const Meter = ({ value, max, label, tone }) => {
   const percent = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
   return html`<div class=${`meter ${tone ?? ''}`} role="progressbar" aria-label=${label} aria-valuenow=${Math.round(percent)} aria-valuemin="0" aria-valuemax="100"><i style=${{ width: `${percent}%` }} /></div>`;
 };
+
+// ---------- Icons that match what something is called ----------
+
+const LOOKS = [
+  [/transport|\bride|commut|vehicle|car\b|fare/i, 'car', 'sky'],
+  [/rent|house|home|mortgage/i, 'house', 'wine'], [/electric|power|kuryente/i, 'bolt', 'gold'], [/water|tubig/i, 'drop', 'sky'],
+  [/internet|wifi|fiber/i, 'wifi', 'sky'], [/load|mobile|phone|gadget|laptop|data/i, 'phone', 'teal'],
+  [/food|meal|grocer|dinner|lunch|order|ramen|coffee/i, 'food', 'gold'], 
+  [/health|vitamin|medic|insurance/i, 'heart', 'wine'], [/school|tuition|education|book|scholar/i, 'book', 'teal'],
+  [/netflix|spotify|youtube|stream|cloud/i, 'screen', 'wine'], [/trip|travel|vacation|siargao/i, 'plane', 'sky'],
+  [/emergency|fund/i, 'shield', 'teal'], [/gift|occasion|birthday|wedding/i, 'gift', 'wine'], [/fun|personal|activit|gym/i, 'smile', 'gold'],
+  [/loan|credit|installment/i, 'card', 'wine'], [/necessit|shopping|laundry/i, 'bag', 'teal'],
+];
+export const Badge = ({ name = '', icon, tone }) => {
+  const look = LOOKS.find(([words]) => words.test(name));
+  return html`<span class=${`badge ${tone ?? look?.[2] ?? 'teal'}`} aria-hidden="true"><${Icon} name=${icon ?? look?.[1] ?? 'coin'} size="20" /></span>`;
+};
+
+/** A ring chart. Hovering or choosing a row beside it lights up the matching part. */
+export function Donut({ parts, active, children }) {
+  const total = Math.max(1, parts.reduce((sum, part) => sum + part.value, 0));
+  let from = 0;
+  return html`<div class="donut"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="48" />
+    ${parts.map((part) => {
+      const share = (part.value / total) * 100;
+      const start = from;
+      from += share;
+      return share > 0 && html`<circle key=${part.id} class=${`${part.id} ${active === part.id ? 'active' : active ? 'dim' : ''}`} cx="60" cy="60" r="48" pathLength="100"
+        strokeDasharray=${`${Math.max(0.1, share - 1.2)} ${100 - Math.max(0.1, share - 1.2)}`} strokeDashoffset=${-start} />`;
+    })}</svg><div>${children}</div></div>`;
+}
 
 export const Section = ({ title, action, children, class: name = '' }) => html`
   <section class=${name}>
@@ -150,8 +205,15 @@ export function Field({ field, value, values, error, onChange, onLeave }) {
     return html`<label class="check"><input type="checkbox" name=${field.name} checked=${Boolean(value)} onChange=${(event) => onChange(event.target.checked)} />
       <span>${field.label}${field.hint && html`<small>${field.hint}</small>`}</span></label>`;
   }
+  if (kind === 'swatch') {
+    return html`<fieldset class="field"><legend>${field.label}</legend><div class="swatches">
+      ${field.options.map(([option, label]) => html`<label key=${option}><input type="radio" name=${`${id}-swatch`} checked=${value === option} onChange=${() => onChange(option)} /><span class=${option}><span class="sr">${label}</span></span></label>`)}
+    </div></fieldset>`;
+  }
   let input;
-  if (kind === 'select') {
+  if (kind === 'textarea') {
+    input = html`<textarea ...${common} rows="4" maxLength=${field.max} value=${value ?? ''} onChange=${type} />`;
+  } else if (kind === 'select') {
     input = html`<span class="select"><select ...${common} value=${value ?? ''} onChange=${type}>
       ${field.placeholder && html`<option value="" disabled>${field.placeholder}</option>`}
       ${field.options.map(([option, label]) => html`<option key=${option} value=${option}>${label}</option>`)}</select><${Icon} name="down" size="18" /></span>`;

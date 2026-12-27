@@ -40,7 +40,9 @@ The assistant in `public/assistant.js` follows written rules. No AI service is c
 | `public/money.js` | Every calculation, used by the page and the tests |
 | `public/assistant.js` | The assistant's rules |
 | `public/app.js`, `pages.js`, `sheets.js`, `chat.js`, `account.js` | The interface, in React without a build step |
-| `public/ui.js`, `brand.js`, `style.css` | Building blocks, the logo, and the colors and spacing |
+| `public/ui.js`, `brand.js` | Building blocks and the logo |
+| `public/style.css`, `look.css` | Colors, layout and forms, then the Montra look |
+| `public/calendar.js`, `calendar-data.js` | The calendar and pinned notes, and what goes on each day |
 | `public/choices.js` | The income, bill and goal options in the dropdowns |
 | `public/billpicker.js` | Choosing several bills at once |
 | `public/rules.js`, `dates.js`, `format.js` | Account rules, dates, and how money is written |

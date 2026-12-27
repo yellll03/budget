@@ -6,14 +6,16 @@
 
 :root {
   color-scheme: light;
-  /* Wine for the brand and main actions, teal for money and progress, soft greys for everything else. */
-  --burgundy: #7b2038; --deep: #64182c; --tint: #f7eff1;
-  --teal: #2d6a6a; --teal-soft: #e6f0ef; --teal-mid: #8dbab6;
-  --page: #f7f8f8; --white: #ffffff; --surface: #f2f4f4;
-  --ink: #23292b; --muted: #5d686b; --line: #e4e8e8; --edge: #87918f;
-  --good: #287a50; --warn: #8f5a0f;
-  --error: #c62828; --error-soft: #fdf1f1; /* a clear red, so it never looks like the brand colour */
-  --radius: 10px;
+  --night: #0e3a42; --night-2: #154b55; --on-night: #d5e6e7;
+  --teal: #17606b; --teal-soft: #e1f0f0; --teal-mid: #69adb0;
+  --gold: #eab839; --gold-soft: #fcf1d0; --gold-ink: #6e4f00;
+  --burgundy: #7b2038; --deep: #64182c; --tint: #f8e9ec;
+  --sky: #1f5f8b; --sky-soft: #e2eef7;
+  --page: #f3f7f7; --white: #ffffff; --surface: #edf3f3;
+  --ink: #18292d; --muted: #536569; --line: #dde7e7; --edge: #7e8f91;
+  --good: #1f7350; --warn: #8a5606;
+  --error: #c62828; --error-soft: #fdf1f1;
+  --radius: 12px;
   --gutter: clamp(16px, 3vw, 44px);
   --bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -171,8 +173,8 @@ tfoot td { font-weight: 600; border-bottom: 0; }
 .search { position: relative; }
 .search .icon { position: absolute; left: 13px; top: 13px; color: var(--muted); }
 .search input { padding-left: 40px; }
-.day { margin-top: 24px; }
-.day h2 { font-size: .9375rem; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
+.by-day { margin-top: 24px; }
+.by-day h2 { font-size: .9375rem; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
 details { margin-top: 28px; }
 summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; color: var(--burgundy); }
 
@@ -281,7 +283,6 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
 .entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); min-height: 100dvh; }
 .entry-brand { background: var(--teal-soft); color: var(--burgundy); padding: clamp(24px, 5vw, 64px); position: relative; overflow: hidden; }
 .entry-brand p { margin-top: 16px; font-size: 1.125rem; color: var(--ink); }
-.big-coin { position: absolute; right: -90px; bottom: -90px; color: #bcd8d5; }
 .entry-form { padding: clamp(28px, 6vw, 72px) clamp(20px, 6vw, 88px); display: grid; gap: 20px; align-content: center; justify-content: center; grid-template-columns: minmax(0, 420px); }
 .entry-form .notice { margin: 0; }
 .plain-list { display: grid; gap: 8px; list-style: disc; padding-left: 20px; }
@@ -343,7 +344,6 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
   .entry-brand { padding: 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   .entry-brand p { margin: 0; font-size: .9375rem; }
   .entry-brand .wordmark { height: 26px; }
-  .big-coin { display: none; }
   .entry-form { grid-template-columns: minmax(0, 1fr); padding: 28px 20px 48px; }
 }
 @media (max-width: 359px) { .row { flex-wrap: wrap; } .trio { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tabs button { font-size: .875rem; padding-inline: 3px; } }

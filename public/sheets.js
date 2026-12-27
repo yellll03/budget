@@ -1,7 +1,7 @@
 // Every form that opens over a page: adding, editing and paying.
 import { html, useState } from './react.js';
 import { Facts, Form, Sheet } from './ui.js';
-import { fullDate, money, parseMoney } from './format.js';
+import { fullDate, money, parseMoney, shortDate } from './format.js';
 import { addMonths } from './dates.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
@@ -179,7 +179,18 @@ const Erase = ({ app }) => html`
   <${Form} fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>Cancel</button>`}
     onSubmit=${() => app.act('Records cleared', 'POST', 'erase')} />`;
 
+const Note = ({ app, note = {} }) => html`<${Form} initial=${{ color: 'gold', ...note }} submit=${note.id ? 'Save Changes' : 'Save Note'}
+  fields=${[
+    { name: 'title', label: 'Title', required: true, max: 60 },
+    { name: 'body', label: 'Details', kind: 'textarea', max: 500 },
+    { name: 'date', label: 'Pin to Date', kind: 'date', hint: 'Leave blank to keep it in your notes list.' },
+    { name: 'color', label: 'Color', kind: 'swatch', options: [['gold', 'Gold'], ['teal', 'Teal'], ['rose', 'Rose'], ['sky', 'Blue']] },
+  ]}
+  onSubmit=${async (v) => { await app.act(note.id ? 'Note saved' : v.date ? `Pinned to ${shortDate(v.date)}` : 'Note saved', note.id ? 'PUT' : 'POST', `notes${note.id ? `/${note.id}` : ''}`, { done: Boolean(note.done), ...v }); if (v.date && app.page === 'calendar') app.setDay(v.date); }}
+  remove=${note.id && { label: 'Delete', question: `Delete “${note.title}”?`, run: () => app.act('Note deleted', 'DELETE', `notes/${note.id}`) }} />`;
+
 const SHEETS = {
+  note: [(p) => (p.note?.id ? 'Edit Note' : 'New Note'), Note],
   transaction: [(p) => (p.draft?.id ? 'Edit Transaction' : 'Add Transaction'), Transaction],
   bill: [(p) => (p.bill?.id ? `Edit ${p.bill.name}` : p.bill?.kind === 'installment' ? 'Add Installment' : 'Add Bill'), Bill],
   bills: [() => 'Add Bills', Bills],

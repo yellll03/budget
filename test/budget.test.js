@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openAccounts } from '../src/accounts.js';
 import { nextDate, startOfWeek, todayIn } from '../src/dates.js';
+import { calendarDays, lookAhead, monthGrid } from '../public/calendar-data.js';
 import { overview, purchase, splitPayments, obligations } from '../public/money.js';
 import { openDatabase } from '../src/db.js';
 import { openDatabase as openOldDatabase } from './baon-v3-db.js';
@@ -220,6 +221,59 @@ describe('purchases', () => {
     assert.deepEqual([plain.total, plain.first, plain.monthly_before, plain.monthly_after], [P(7000), 233334, P(11900), P(11900) - 233334]);
     assert.equal(purchase(await state(), { price: P(7000), fees: P(300), payments: 3 }).total, P(7300));
     assert.equal(purchase(await state(), { price: P(7000) }).safe_after, P(4900));
+  });
+});
+
+describe('notes and calendar', () => {
+  const note = (extra) => ({ title: 'Buy a gift', body: 'For Mama', date: '2026-01-20', color: 'rose', ...extra });
+
+  it('adds, moves, completes and deletes notes', async () => {
+    assert.equal((await api('POST', '/api/notes', note())).status, 200);
+    await api('PUT', '/api/notes/1', note({ date: null, done: true }));
+    const [saved] = (await state()).notes;
+    assert.deepEqual([saved.title, saved.date, saved.done], ['Buy a gift', null, 1]);
+    const { data } = await api('DELETE', '/api/notes/1');
+    assert.equal(data.state.notes.length, 0);
+    await api('POST', '/api/undo', { token: data.undo });
+    assert.equal((await state()).notes.length, 1);
+  });
+  it('checks note details', async () => {
+    assert.ok((await api('POST', '/api/notes', note({ title: ' ' }))).data.fields.title);
+    assert.ok((await api('POST', '/api/notes', note({ body: 'x'.repeat(501) }))).data.fields.body);
+    assert.ok((await api('POST', '/api/notes', note({ date: '2026-02-30' }))).data.fields.date);
+    assert.equal((await api('POST', '/api/notes', note({ color: 'red;}' }))).status, 400);
+  });
+  it('never mixes notes between people', async () => {
+    await api('POST', '/api/notes', note());
+    cookie = (await signUp('another')).session;
+    assert.equal((await state()).notes.length, 0);
+    assert.equal((await api('DELETE', '/api/notes/1')).status, 404);
+  });
+  it('puts bills, income, goals and notes on the right days', async () => {
+    await api('POST', '/api/sample');
+    const days = calendarDays(await state(), '2026-01-01', '2026-02-28');
+    assert.deepEqual(days.get('2026-01-17').bills.map((b) => b.bill.name), ['Electricity']);
+    assert.deepEqual(days.get('2026-02-17').bills.map((b) => b.bill.name), ['Electricity']); // next month too
+    assert.equal(days.get('2026-02-10').income[0].source.name, 'Salary');
+    assert.equal(days.get('2026-01-11').spent, P(7000));
+    assert.equal(days.get('2026-01-20').notes[0].title, 'Dinner with friends');
+    const s = await state();
+    assert.deepEqual(lookAhead(s, overview(s)).map((x) => [x.kind, x.days]), [['note', 2], ['income', 27], ['goal', 212]]);
+  });
+  it('builds whole weeks for a month', () => {
+    const grid = monthGrid('2026-02', 1);
+    assert.deepEqual([grid[0], grid.at(-1), grid.length], ['2026-01-26', '2026-03-01', 35]);
+    assert.equal(monthGrid('2026-02', 0).length, 28); // 1 February 2026 is a Sunday
+  });
+  it('adds notes to a file from the version before', async () => {
+    const file = join(folder, 'v4.db');
+    const db = openDatabase(file, today);
+    db.exec("DROP TABLE notes; INSERT INTO goals (name, target) VALUES ('Trip', 100); PRAGMA user_version = 4");
+    db.close();
+    const again = openDatabase(file, today);
+    assert.equal(again.prepare('SELECT COUNT(*) AS n FROM notes').get().n, 0);
+    assert.equal(again.prepare('SELECT name FROM goals').get().name, 'Trip');
+    again.close();
   });
 });
 

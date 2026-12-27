@@ -1,7 +1,8 @@
 // The assistant's conversation, used on its own page and in the side panel.
 import { html, useEffect, useRef, useState } from './react.js';
-import { Facts, Icon } from './ui.js';
+import { Badge, Facts, Icon } from './ui.js';
 import { allowed, answer, fromSuggestion, suggestions } from './assistant.js';
+import { Mark } from './brand.js';
 import { money, moneyInput, parseMoney, symbol } from './format.js';
 import { purchase } from './money.js';
 
@@ -52,7 +53,7 @@ function Reply({ app, message, update }) {
     } catch (error) { update({ busy: false, failure: error.message }); }
   };
   const saves = action && ['transaction', 'pay'].includes(action.type);
-  return html`<li class="reply"><span class="sr">Montra: </span><p>${message.text}</p>
+  return html`<li class="reply"><i class="avatar" aria-hidden="true"><${Mark} size="22" /></i><span class="sr">Montra: </span><p>${message.text}</p>
     <${Facts} facts=${message.facts ?? []} />
     ${message.purchase && html`<${PurchaseCheck} app=${app} ...${message.purchase} />`}
     ${message.failure && html`<p class="error" role="alert">${message.failure}</p>`}
@@ -83,7 +84,7 @@ export function Chat({ app }) {
   return html`<div class="chat">
     <div class="talk">
       ${!chat.length && html`<div class="ideas"><h2>${ideas.length ? 'Suggestions' : 'Ask a Question'}</h2>
-        ${ideas.length > 0 && html`<ul>${ideas.map((item) => html`<li key=${item.id}><button type="button" onClick=${() => add(item.title, fromSuggestion(item))}><span><small>${item.topic}</small><strong>${item.title}</strong></span><${Icon} name="next" size="18" /></button></li>`)}</ul>`}</div>`}
+        ${ideas.length > 0 && html`<ul>${ideas.map((item) => html`<li key=${item.id}><button type="button" onClick=${() => add(item.title, fromSuggestion(item))}><${Badge} name=${item.topic} /><span class="grow"><small>${item.topic}</small><strong>${item.title}</strong></span><${Icon} name="next" size="18" /></button></li>`)}</ul>`}</div>`}
       <ol class="messages" aria-live="polite">${chat.map((m, i) => (m.from === 'you'
         ? html`<li class="you" key=${i}><span class="sr">You: </span>${m.text}</li>`
         : html`<${Reply} key=${i} app=${app} message=${m} update=${(change) => setChat((old) => old.map((x, n) => (n === i ? { ...x, ...change } : x)))} />`))}</ol>

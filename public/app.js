@@ -5,12 +5,13 @@ import { Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Chat } from './chat.js';
+import { Calendar } from './calendar.js';
 import { OpenSheet } from './sheets.js';
 import { overview } from './money.js';
 import { longDate, useCurrency } from './format.js';
 
-const NAV = [['home', 'Home'], ['budget', 'Budget'], ['goals', 'Goals'], ['assistant', 'Assistant']];
-const PAGES = { home: Home, budget: Budget, goals: Goals, assistant: Assistant, profile: Profile };
+const NAV = [['home', 'Home'], ['budget', 'Budget'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['assistant', 'Assistant']];
+const PAGES = { home: Home, budget: Budget, calendar: Calendar, goals: Goals, assistant: Assistant, profile: Profile };
 const pageFromAddress = () => (window.location.hash.slice(1) in PAGES ? window.location.hash.slice(1) : 'home');
 
 const Loading = () => html`<div class="loading" role="status"><span class="sr">Loading your records</span><i /><i /><i /><i /></div>`;
@@ -22,6 +23,7 @@ function App() {
   const [notice, setNotice] = useState('');
   const [page, setPage] = useState(pageFromAddress);
   const [tab, setTab] = useState('plan');
+  const [day, setDay] = useState(null);
   const [sheet, setSheet] = useState(null);
   const [accountSheet, setAccountSheet] = useState(null);
   const [toast, setToast] = useState(null);
@@ -114,7 +116,7 @@ function App() {
   if (!state) return html`<div class="center"><${Wordmark} height="30" /><${Loading} /></div>`;
 
   const app = {
-    state, view, session, page, tab, sheet, chat, setChat, panel,
+    state, view, session, page, tab, day, setDay, sheet, chat, setChat, panel,
     act, say, go, signOut, reload: load, refreshSession: load,
     guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
     open: (name, props) => setSheet([name, props]), close: () => setSheet(null), account: setAccountSheet,
@@ -123,28 +125,31 @@ function App() {
 
   const name = state.settings.display_name || session.username;
   const Page = PAGES[page];
-  const titles = { home: `Hello, ${name}`, budget: 'Budget', goals: 'Goals', assistant: 'Assistant', profile: 'Profile' };
+  const titles = { home: `Hello, ${name}`, budget: 'Budget', calendar: 'Calendar', goals: 'Goals', assistant: 'Assistant', profile: 'Profile' };
   const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${id} /><span>${label}</span></a>`);
-  const showPanel = panel && page !== 'assistant';
+  const roomy = page !== 'assistant' && page !== 'calendar'; // the calendar needs the full width
+  const showPanel = panel && roomy;
 
   return html`<div class=${`frame ${showPanel ? 'with-panel' : ''}`}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
     <header class="side">
       <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" turn=${toast?.undo ? toast.id : undefined} /></a>
       <nav aria-label="Main">${links}</nav>
+      <a class="talk-link" href="#assistant" aria-label="Assistant" aria-current=${page === 'assistant' ? 'page' : undefined}><${Icon} name="assistant" /></a>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${name[0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
     </header>
     <main id="main">
       <div class="page-head"><div><h1 ref=${heading} tabIndex="-1">${titles[page]}</h1>
           ${page === 'home' && html`<p>${longDate(state.today)}</p>`}</div>
         <div class="buttons">
-          ${page !== 'assistant' && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="18" />Assistant</button>`}
-          ${(page === 'home' || page === 'budget') && (page === 'budget' || state.transactions.length + state.bills.length + state.income.length > 0) && html`<button type="button" class="primary add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div></div>
+          ${roomy && html`<button type="button" class="panel-toggle" aria-pressed=${panel} onClick=${() => setPanel(!panel)}><${Icon} name="assistant" size="18" />Assistant</button>`}
+          ${page === 'calendar' && html`<button type="button" class="primary add always" onClick=${() => app.open('note', { note: { date: day ?? state.today } })}><${Icon} name="plus" size="18" />New Note</button>`}
+          ${(page === 'home' || page === 'budget') && (page === 'budget' || state.transactions.length + state.bills.length + state.income.length + state.notes.length > 0) && html`<button type="button" class="primary add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`}</div></div>
       ${state.settings.sample === 1 && page !== 'profile' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
       <${Page} app=${app} />
     </main>
     ${showPanel && html`<aside class="panel" aria-label="Assistant"><${Chat} app=${app} /></aside>`}
-    <nav class="dock" aria-label="Main">${links.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${links.slice(2)}</nav>
+    <nav class="dock" aria-label="Main">${links.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${links.slice(2, 4)}</nav>
     <${OpenSheet} app=${app} />
     ${accountSheet && html`<${AccountSheet} app=${app} name=${accountSheet} close=${() => setAccountSheet(null)} />`}
     <div class="toast" role="status">${toast && html`<div key=${toast.id}><span>${toast.text}</span>${toast.undo && html`<button type="button" onClick=${undo}>Undo</button>`}</div>`}</div>
