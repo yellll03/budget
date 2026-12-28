@@ -69,6 +69,7 @@ button:active { background: #f8e9bd; }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--white); }
 button.primary:hover { background: var(--brand-deep); border-color: var(--brand-deep); }
 button.primary:active { background: #2f0611; }
+/* Gold starts something new or puts money in. Burgundy confirms it. */
 button.add, button.invert { background: var(--gold); border-color: var(--gold); color: var(--ink); }
 button.add:hover, button.invert:hover { background: #ffc94d; border-color: #ffc94d; }
 button.danger { background: var(--danger); border-color: var(--danger); color: var(--white); }

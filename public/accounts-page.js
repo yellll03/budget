@@ -74,7 +74,7 @@ export function Accounts({ app }) {
   if (!view.accounts.length) {
     return html`<div class="blank"><${Badge} icon="accounts" /><h2>See all your money in one place</h2>
       <p>Add your e-wallets, banks, cash and credit cards. Choose which ones count toward your money after bills.</p>
-      <button type="button" class="primary" onClick=${() => app.open('account')}>Add Your First Account</button></div>`;
+      <button type="button" class="invert" onClick=${() => app.open('account')}>Add Your First Account</button></div>`;
   }
   const group = (use, title, loose, looseText) => {
     const list = view.accounts.filter((a) => a.use === use);
@@ -235,7 +235,7 @@ export function Transfer({ app, from: chosenFrom, to: chosenTo }) {
   const to = paying ?? places.find((a) => a.id !== from.id && a.use === 'savings') ?? places.find((a) => a.id !== from.id);
   if (!from || !to) {
     return html`<p>${paying ? `Add the account you pay ${paying.name} from first, such as your bank or e-wallet.` : 'Add another account first, so there is somewhere to move money to.'}</p>
-      <div class="buttons"><button type="button" class="primary" onClick=${() => app.open('account')}>Add Account</button></div>`;
+      <div class="buttons"><button type="button" class="invert" onClick=${() => app.open('account')}>Add Account</button></div>`;
   }
   const optionsOf = (list) => list.map((a) => [a.id, isCredit(a) ? `${a.name}, ${money(a.owed)} owed` : described(a)]);
   return html`<${Form} submit=${paying ? 'Record Payment' : 'Record Transfer'} initial=${{ from_id: from.id, to_id: to.id, amount: paying ? paying.owed : undefined, date: state.today }}

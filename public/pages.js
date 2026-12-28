@@ -79,7 +79,7 @@ function Shortcuts({ app }) {
   const list = [
     ['plus', 'Add', 'Add transaction', () => app.open('transaction')],
     ['bill', 'Pay Bill', 'Pay a bill', () => (state.bills.some((b) => !b.paid) ? app.open('choose-bill') : app.open('bills'))],
-    ['goals', 'Save', 'Save money to a goal', () => (open.length > 1 ? app.open('choose-goal') : open.length ? app.open('move', { goal: open[0], direction: 'in' }) : app.open('goal'))],
+    ['goals', 'Set Aside', 'Money for a goal', () => (open.length > 1 ? app.open('choose-goal') : open.length ? app.open('move', { goal: open[0], direction: 'in' }) : app.open('goal'))],
     ['bag', 'Can I Buy It?', 'Check a price before buying', () => app.open('afford')],
   ];
   return html`<div class="shortcuts">${list.map(([icon, label, full, run]) => html`<button type="button" key=${label} aria-label=${full === label ? undefined : `${label}: ${full}`} onClick=${run}><${Icon} name=${icon} size="20" />${label}</button>`)}</div>`;
@@ -101,8 +101,8 @@ function NextUp({ app }) {
   const toSave = view.safe >= 0 && view.goals.find((g) => g.still_to_save > 0);
   if (toSave && items.length > 2) items.pop();
   const waiting = view.goals.filter((g) => g.still_to_save > 0).length;
-  if (toSave) items.push(waiting > 1 ? ['goals', 'Set aside savings', `${money(view.to_save)} for ${waiting} goals`, 'Save', () => app.open('set-aside')]
-    : [null, toSave.name, `Set aside ${money(toSave.still_to_save)} this cycle`, 'Save', () => app.open('move', { goal: toSave, direction: 'in' })]);
+  if (toSave) items.push(waiting > 1 ? ['goals', 'Savings', `${money(view.to_save)} for ${waiting} goals`, 'Set Aside', () => app.open('set-aside')]
+    : [null, toSave.name, `${money(toSave.still_to_save)} this cycle`, 'Set Aside', () => app.open('move', { goal: toSave, direction: 'in' })]);
   if (view.jar && !view.jar.done) items.push(['jar', 'Savings Jar', `${money(view.jar.jar_amount)} for ${view.jar.jar_every === 'week' ? 'this week' : 'today'}`, 'Drop', () => dropCoin(app)]);
   return html`<${Section} title="Next Up" class="next" action=${state.bills.length > 0 && html`<button type="button" class="link" onClick=${() => app.go('budget', 'bills')}>All bills</button>`}>
     ${items.length ? html`<ul class="rows">${items.map(([icon, title, text, label, run, tone]) => html`<li class="row" key=${title}><${Badge} name=${title} icon=${icon ?? undefined} />
@@ -207,7 +207,7 @@ function Plan({ app }) {
   const planned = view.categories.filter((c) => c.cycle_plan > 0).sort((a, b) => b.spent / b.cycle_plan - a.spent / a.cycle_plan);
   const open = view.categories.filter((c) => !(c.cycle_plan > 0));
   return html`<div class="plan-tab"><div class="plan-top">
-    ${!parts.length ? html`<${Section} title="Plan for This Cycle"><p class="hint">Add your bills or give a category a budget, and your plan will show here.</p><div class="buttons"><button type="button" class="small primary" onClick=${() => app.open('bills')}>Add Bills</button><button type="button" class="small" onClick=${() => app.open('income')}>Add Income</button></div><//>`
+    ${!parts.length ? html`<${Section} title="Plan for This Cycle"><p class="hint">Add your bills or give a category a budget, and your plan will show here.</p><div class="buttons"><button type="button" class="small invert" onClick=${() => app.open('bills')}>Add Bills</button><button type="button" class="small" onClick=${() => app.open('income')}>Add Income</button></div><//>`
       : html`<${Section} title=${`Where Your ${money(total)} Goes`} class="allocation" action=${known && view.unplanned === 0 && html`<span class="ready"><${Icon} name="check" size="18" />Fully planned</span>`}>
         <${ShareBar} parts=${parts.map(([, tone, plan]) => [tone, plan])} />
         <div class="under-bar" style=${{ '--shares': parts.map(([, , plan]) => `minmax(min-content, ${plan}fr)`).join(' ') }}><${Pockets} parts=${parts.map(([name, tone, plan, note, go]) => [name, tone, money(plan), note, go])} /></div>
@@ -259,7 +259,7 @@ function Transactions({ app }) {
   const received = total(list.filter((t) => t.type === 'income'));
   if (!state.transactions.length) {
     return html`<div class="blank"><${Badge} icon="coin" /><h2>No transactions yet</h2><p>Record what you spend and receive, and your totals will build up here.</p>
-      <button type="button" class="primary" onClick=${() => app.open('transaction')}>Add Your First Transaction</button></div>`;
+      <button type="button" class="invert" onClick=${() => app.open('transaction')}>Add Your First Transaction</button></div>`;
   }
   const out = total(spent);
   return html`<div class="budget-tab"><div>
@@ -285,7 +285,7 @@ function Bills({ app }) {
   const done = state.bills.filter((b) => b.paid);
   if (!state.bills.length) {
     return html`<div class="blank"><${Badge} icon="bill" /><h2>No bills yet</h2><p>Add rent, utilities and subscriptions, and Montra will set the money aside before you spend it.</p>
-      <button type="button" class="primary" onClick=${() => app.open('bills')}>Add Your First Bills</button></div>`;
+      <button type="button" class="invert" onClick=${() => app.open('bills')}>Add Your First Bills</button></div>`;
   }
   const monthly = open.filter((b) => b.repeats !== 'never').reduce((n, b) => n + (b.repeats === 'weekly' ? Math.round((b.amount * 52) / 1200) * 100 : amountDue(b)), 0);
   const late = view.due.filter((d) => d.days < 0);
@@ -366,7 +366,7 @@ function GoalCard({ app, g }) {
     ${g.left === 0 ? html`<p class="reached"><${Icon} name="check" size="18" />Goal reached</p>` : html`<p class="goal-plan">${g.plan
       ? html`<span>${money(g.plan)} a month, done ${shortDate(g.finish, true)}</span>${g.deadline && (late ? html`<strong class="soon">${late} ${late === 1 ? 'month' : 'months'} late</strong>` : html`<strong class="in">On time</strong>`)}${late > 0 && g.suggested > g.plan && html`<span class="catch-up">Save ${money(g.suggested)} a month to finish on time. <button type="button" class="link" onClick=${() => app.open('goal', { goal })}>Change Plan</button></span>`}`
       : html`<span>${g.suggested ? `Save ${money(g.suggested)} a month to reach it by ${shortDate(g.deadline, true)}.` : 'No monthly contribution yet.'} <button type="button" class="link" onClick=${() => app.open('goal', { goal })}>Set Contribution</button></span>`}</p>`}
-    <div class="buttons">${g.left > 0 && html`<button type="button" class="small" onClick=${() => app.open('move', { goal: g, direction: 'in' })}>Add Money</button>`}
+    <div class="buttons">${g.left > 0 && html`<button type="button" class="small" onClick=${() => app.open('move', { goal: g, direction: 'in' })}>Set Aside</button>`}
       ${g.saved > 0 && html`<button type="button" class="small quiet-link" onClick=${() => app.open('move', { goal: g, direction: 'out' })}>Withdraw</button>`}</div>
   </article>`;
 }
@@ -389,7 +389,7 @@ export function Goals({ app }) {
       : html`<div class="starters"><h2>What are you saving for?</h2><p>Pick one to start. You can name it anything you like.</p>
         <ul>${GOAL_TYPES.slice(0, 8).map((type) => html`<li key=${type}><button type="button" onClick=${() => app.open('goal', { goal: { picked: type } })}><${Badge} name=${type} icon=${GOAL_ICONS[type]} />${type}</button></li>`)}</ul></div>`}
     <${JarLink} app=${app} /></div>
-    ${moves.length > 0 && html`<${Section} title="Savings Activity" class="activity"><ul class="rows">${moves.map((m) => html`<li class="row" key=${m.id}><${Badge} name=${nameOf(m)} /><span class="grow"><strong>${nameOf(m)}</strong><small>${m.amount > 0 ? 'Added' : 'Withdrawn'}, ${fullDate(m.date)}</small></span><span class=${`num ${m.amount > 0 ? 'in' : ''}`}>${m.amount > 0 ? '+' : '−'}${money(Math.abs(m.amount))}</span></li>`)}</ul><//>`}</div></div>`;
+    ${moves.length > 0 && html`<${Section} title="Savings Activity" class="activity"><ul class="rows">${moves.map((m) => html`<li class="row" key=${m.id}><${Badge} name=${nameOf(m)} /><span class="grow"><strong>${nameOf(m)}</strong><small>${m.amount > 0 ? 'Set aside' : 'Withdrawn'}, ${fullDate(m.date)}</small></span><span class=${`num ${m.amount > 0 ? 'in' : ''}`}>${m.amount > 0 ? '+' : '−'}${money(Math.abs(m.amount))}</span></li>`)}</ul><//>`}</div></div>`;
 }
 
 // ---------- Assistant ----------

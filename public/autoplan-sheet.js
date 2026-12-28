@@ -29,7 +29,7 @@ export function AutoPlan({ app, first }) {
   const { state, view } = app;
   const { autoplan } = state.settings.preferences;
   const main = mainIncome(state);
-  if (!main) return html`<p>Add an income that comes every week or every month first, so Montra knows what to split.</p><div class="buttons"><button type="button" class="primary" onClick=${() => app.open('income')}>Add Income</button></div>`;
+  if (!main) return html`<p>Add an income that comes every week or every month first, so Montra knows what to split.</p><div class="buttons"><button type="button" class="invert" onClick=${() => app.open('income')}>Add Income</button></div>`;
   const place = familyIn(state);
   const answersIn = (v) => ({ ...v, family: familyBill(state) ? 0 : Math.max(0, parseMoney(v.family ?? '') || 0) });
   return html`${first && html`<p class="lead">Your records are in. Answer four quick questions and Montra will plan every payday for you.</p>`}

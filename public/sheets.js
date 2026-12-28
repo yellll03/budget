@@ -254,11 +254,11 @@ const Move = ({ app, goal, direction }) => {
   const start = Math.min(wanted, Math.max(0, there ? there.balance : wanted)); // never more than that account has
   return html`
   <${Facts} facts=${direction === 'in' ? [['Current balance', money(app.view.cash)], ['Planned contribution', money(goal.still_to_save)]] : [['Saved', money(goal.saved)]]} />
-  <${Form} submit=${direction === 'in' ? 'Add to Savings' : 'Withdraw'} initial=${{ account_id: source ?? '', amount: direction === 'in' ? start || undefined : undefined }}
+  <${Form} submit=${direction === 'in' ? 'Set Aside' : 'Withdraw'} initial=${{ account_id: source ?? '', amount: direction === 'in' ? start || undefined : undefined }}
     fields=${[{ name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: true, check: savingProblem(goal, app.view, direction),
       warn: (value) => (direction === 'in' ? savingWarning(goal, app.view, value) : '') },
       ...accountField(app.view, 'everyday', direction === 'in' ? 'Take From' : 'Return To')]}
-    onSubmit=${(v) => app.act(direction === 'in' ? (view) => `${money(v.amount)} set aside. ${view.to_save > 0 ? `${money(view.to_save)} left to save this cycle` : 'This cycle’s savings are done'}` : 'Moved back to cash', 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
+    onSubmit=${(v) => app.act(direction === 'in' ? (view) => `${money(v.amount)} set aside. ${view.to_save > 0 ? `${money(view.to_save)} left to set aside this cycle` : 'This cycle’s savings are done'}` : `${money(v.amount)} withdrawn and back in your balance`, 'POST', `goals/${goal.id}/moves`, { ...v, direction })} />
   <p class="hint">${direction === 'in' ? 'This amount is set aside and is not counted as an expense.' : 'This amount returns to your current balance.'}</p>`;
 };
 
@@ -415,7 +415,7 @@ const SHEETS = {
   account: [(p) => (p.account?.id ? `Edit ${p.account.name}` : 'Add Account'), AccountForm], 'check-balance': [() => 'Update Balance', CheckBalance],
   card: [(p, app) => app.view.accounts.find((a) => a.id === p.id)?.name ?? 'Account', CardDetails],
   transfer: [(p, app) => (p.to ? `Pay ${app.view.accounts.find((a) => a.id === p.to)?.name}` : 'Transfer Between Accounts'), Transfer], 'transfer-done': [() => 'Transfer', TransferDone],
-  'choose-bill': [() => 'Pay a Bill', ChooseBill], 'choose-goal': [() => 'Save Money', ChooseGoal],
+  'choose-bill': [() => 'Pay a Bill', ChooseBill], 'choose-goal': [() => 'Set Aside Savings', ChooseGoal],
   working: [() => 'How This Is Calculated', Working], afford: [() => 'Can I Buy It?', Afford],
   jar: [() => 'Jar Settings', ({ app }) => html`<${JarForm} app=${app} jar=${app.view.jar} />`], 'jar-day': [(p) => fullDate(p.date), JarDay],
   note: [(p) => (p.note?.id ? 'Edit Note' : 'New Note'), Note],
@@ -428,7 +428,7 @@ const SHEETS = {
   autoplan: [() => 'Automatic Budget', AutoPlan], 'pay-came': [(p) => `Your ${p.entry.note} came in`, PayCame],
   receive: [(p) => `${p.source.name} received`, Receive],
   goal: [(p) => (p.goal?.id ? `Edit ${p.goal.name}` : 'New Goal'), Goal],
-  move: [(p) => (p.direction === 'in' ? `Add to ${p.goal.name}` : `Withdraw from ${p.goal.name}`), Move],
+  move: [(p) => (p.direction === 'in' ? `Set Aside for ${p.goal.name}` : `Withdraw from ${p.goal.name}`), Move],
   'set-aside': [(p) => (p.income ? 'Split Your Money' : 'Set Aside Savings'), SetAside],
   cycle: [() => 'Budget Cycle', Cycle], lifestyle: [() => 'Lifestyle Preferences', Lifestyle], cash: [() => 'Update Balance', Cash],
   confirm: [(p) => p.title, (props) => html`<${Confirm} ...${props} />`],

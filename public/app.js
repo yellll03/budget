@@ -241,8 +241,8 @@ function App() {
       <button type="button" class="add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`,
     accounts: view.accounts.length > 0 && html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
       ${canTransfer(view) && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
-      <button type="button" class="primary with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
-    goals: html`<button type="button" class="with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button>`,
+      <button type="button" class="invert with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
+    goals: html`<button type="button" class="invert with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button>`,
     assistant: chat.length > 0 && html`<button type="button" onClick=${newChat}>New Chat</button>`,
   }[page];
 
