@@ -729,20 +729,15 @@ i.brand { background: var(--brand); } i.gold { background: var(--gold); }
 .jar-picture .body { cursor: grab; touch-action: pan-y; } .jar-picture .body:active { cursor: grabbing; } .jar-picture .glass { transition: stroke .15s; } .jar-picture.jar-open .glass { stroke: var(--gold-deep); }
 .hand-coin { cursor: grab; touch-action: none; } .hand-coin:active { cursor: grabbing; } .hand-coin circle { transition: opacity .15s; }
 .jar-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.jar-drop { display: flex; justify-content: center; width: 100%; min-height: 48px; }
+.jar-drop { flex: 0 1 260px; min-height: 48px; }
 .jar-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.jar-from { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-weight: 500; }
+.jar-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .jar-picks > :nth-child(3) { grid-column: 1 / -1; } .jar-head .link { flex: none; }
+@container page (min-width: 900px) { .jar-picks:has(> :nth-child(3)) { grid-template-columns: 1fr 1fr 1.3fr; } .jar-picks > :nth-child(3) { grid-column: auto; } }
+.jar-pick { display: grid; gap: 4px; min-width: 0; font-weight: 600; font-size: var(--t2); } .jar-pick select { width: 100%; text-overflow: ellipsis; }
 .jar-could { margin: 0; } .jar-could div { padding: 10px 0; border-top: 1px solid var(--line); }
 .jar-could dt { color: var(--muted); } .jar-could dd { font-size: var(--t6); font-weight: 700; line-height: 1.3; }
 .jar-start { display: flex; align-items: center; justify-content: center; gap: 48px; flex-wrap: wrap; padding-block: 16px; }
 .jar-start section { flex: 0 1 460px; display: grid; gap: 14px; }
-.coins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.coins.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.coins label { position: relative; }
-.coins input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
-.coins span { display: grid; place-items: center; min-height: 44px; border: 1.5px solid var(--button-line); border-radius: 12px; font-weight: 600; font-size: var(--t3); }
-.coins input:checked + span { background: var(--gold); border-color: var(--gold); }
-.coins input:focus-visible + span { outline: 3px solid var(--gold-deep); outline-offset: 2px; }
 .jar-page .jar-calendar { display: grid; gap: 20px 32px; }
 .jar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px; margin-top: 10px; }
 .jar-week { padding-bottom: 4px; text-align: center; color: var(--muted); font-size: var(--t2); font-weight: 500; }
@@ -767,10 +762,9 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 .shade { display: inline-block; width: 16px; height: 16px; margin-right: 7px; border: 2px solid; border-radius: 50%; vertical-align: -3px; }
 .jar-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 20px; border: 0; border-radius: 16px; text-align: left; font-weight: 400; }
 .jar-link small { display: block; } .jar-link .num { font-weight: 600; }
-@container page (min-width: 640px) { .jar-now .coins:not(.two) { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @container page (min-width: 1000px) { .jar-now { gap: 40px; padding-left: 40px; } .jar-stage .jar-picture { width: 250px; } .jar-stage .hint { font-size: var(--t2); } }
 @container page (min-width: 800px) { .jar-page .jar-calendar { grid-template-columns: minmax(0, 1fr) minmax(230px, 280px); } .jar-top { grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); } }
-@container page (max-width: 520px) { .jar-now { flex-direction: column; align-items: stretch; gap: 12px; } .jar-picture { width: 150px; } .jar-stage { align-self: center; } .jar-start { gap: 12px; } .jar-day { min-height: 60px; } .jar-day b { width: 36px; height: 36px; } .jar-day small { font-size: var(--t1); letter-spacing: -.02em; } .cards .card-face { aspect-ratio: 1.9; } }
+@container page (max-width: 520px) { .jar-drop { flex: 1 1 100%; } .jar-now { flex-direction: column; align-items: stretch; gap: 12px; } .jar-picture { width: 150px; } .jar-stage { align-self: center; } .jar-start { gap: 12px; } .jar-day { min-height: 60px; } .jar-day b { width: 36px; height: 36px; } .jar-day small { font-size: var(--t1); letter-spacing: -.02em; } .cards .card-face { aspect-ratio: 1.9; } }
 
 /* An account, drawn like the card in a wallet */
 .card-face { --shine: rgb(255 255 255 / .09); --on: #fff; --soft: rgb(255 255 255 / .84); display: flex; flex-direction: column; width: 100%; max-width: 330px; aspect-ratio: 1.586; padding: 16px 18px 14px; border-radius: 16px; color: var(--on); background: linear-gradient(115deg, transparent 52%, var(--shine) 52% 74%, transparent 74%), var(--card); box-shadow: 0 1px 2px rgb(42 28 30 / .25), 0 8px 18px -10px rgb(42 28 30 / .55); text-align: left; font-weight: 500; line-height: 1.3; }
@@ -834,8 +828,6 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .split:not(:has(> aside)) { grid-template-columns: minmax(0, 1fr); }
   .cats { gap: 11px; }
   .goal-list { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
-  .activity .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
-  .activity .rows > li { border: 0; }
   .calendar-page { grid-template-columns: minmax(0, 1fr) minmax(250px, 320px); min-height: calc(100dvh - 72px - 2 * var(--gutter)); }
   .month { display: flex; flex-direction: column; padding: 12px 18px 14px; }
   .grid { flex: 1; grid-auto-rows: auto; }
@@ -1037,9 +1029,22 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 }
 @container page (min-width: 860px) { .wallet .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cards > li, .cards .card-face { max-width: none; } }
 
+/* Budget and Goals share one frame on wide screens: the main thing on two thirds, what goes with it on the last one */
+.plan-top, .goals-main, .goals-main > div { display: grid; gap: inherit; align-content: start; } .plan-top > *, .goals-main > * { margin: 0; }
+
 /* The automatic budget and pay that was added by itself */
 .auto-bar { display: flex; align-items: center; gap: 12px; padding-block: 12px; } .auto-bar p { display: grid; } .auto-bar small { color: var(--muted); }
 .auto-split { display: grid; gap: 12px; } .auto-split details { border: 0; padding: 0; }
 .plain-shares li { display: flex; align-items: center; gap: 10px; padding: 6px 0; } .plain-shares i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .toast button { white-space: nowrap; }
 .pay-came { display: grid; gap: 12px; } .pay-came .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .pay-came .primary { grid-column: 1 / -1; } .pay-came .big { font-size: var(--t7); font-weight: 750; letter-spacing: -.02em; color: var(--good); }
+
+@container page (min-width: 900px) {
+  .plan-top:has(> .auto-bar), .goals-main.beside { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+  .plan-top:has(> .auto-bar) > .allocation, .goals-main.beside > :first-child { grid-column: span 2; }
+  .plan-top > .auto-bar { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: space-between; gap: 12px; padding-block: 16px; }
+  .auto-bar > button { grid-column: 1 / -1; min-height: 44px; }
+  /* Each amount starts under its own part of the bar */
+  .under-bar .pockets { display: grid; grid-template-columns: var(--shares); gap: 0 3px; margin: 0; } .under-bar .pockets > :is(button, div) { min-width: 0; padding: 8px 12px 8px 0; }
+}
+@container page (max-width: 520px) { .auto-bar { flex-wrap: wrap; } .auto-bar p { flex: 1 1 0; } .auto-bar > button { flex: 1 1 100%; min-height: 44px; } }

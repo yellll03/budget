@@ -206,14 +206,14 @@ function Plan({ app }) {
   const edit = (c) => () => app.open('category', { category: app.state.categories.find((x) => x.id === c.id) });
   const planned = view.categories.filter((c) => c.cycle_plan > 0).sort((a, b) => b.spent / b.cycle_plan - a.spent / a.cycle_plan);
   const open = view.categories.filter((c) => !(c.cycle_plan > 0));
-  return html`<div class="plan-tab">
+  return html`<div class="plan-tab"><div class="plan-top">
     ${!parts.length ? html`<${Section} title="Plan for This Cycle"><p class="hint">Add your bills or give a category a budget, and your plan will show here.</p><div class="buttons"><button type="button" class="small primary" onClick=${() => app.open('bills')}>Add Bills</button><button type="button" class="small" onClick=${() => app.open('income')}>Add Income</button></div><//>`
       : html`<${Section} title=${`Where Your ${money(total)} Goes`} class="allocation" action=${known && view.unplanned === 0 && html`<span class="ready"><${Icon} name="check" size="18" />Fully planned</span>`}>
         <${ShareBar} parts=${parts.map(([, tone, plan]) => [tone, plan])} />
-        <${Pockets} parts=${parts.map(([name, tone, plan, note, go]) => [name, tone, money(plan), note, go])} />
+        <div class="under-bar" style=${{ '--shares': parts.map(([, , plan]) => `minmax(min-content, ${plan}fr)`).join(' ') }}><${Pockets} parts=${parts.map(([name, tone, plan, note, go]) => [name, tone, money(plan), note, go])} /></div>
         ${waitsForPay(app.state) ? html`<p class="hint">Your new budget starts with your next payday, on ${shortDate(app.state.settings.preferences.autoplan.from)}.</p>` : known && view.unplanned < 0 && html`<p class="hint">Your category budgets are ${money(-view.unplanned)} more than you can safely spend.</p>`}
         ${!waitsForPay(app.state) && known && view.unplanned > 0 && html`<p class="hint">${money(view.unplanned)} is not assigned to a category.</p>`}<//>`}
-    <${AutoBar} app=${app} />
+    <${AutoBar} app=${app} /></div>
     <div class="budget-tab"><div>
       <${Section} title="Categories" action=${html`<button type="button" class="link" onClick=${() => app.open('category')}>Add Category</button>`}>
         ${planned.length > 0 && html`<ul class="envelopes">${planned.map((c) => html`<li key=${c.id}><button type="button" onClick=${edit(c)}>
@@ -373,7 +373,7 @@ function GoalCard({ app, g }) {
 
 export function Goals({ app }) {
   const { view } = app;
-  const moves = app.state.moves.filter((m) => m.goal_id !== view.jar?.id).slice(0, 4);
+  const moves = app.state.moves.filter((m) => m.goal_id !== view.jar?.id).slice(0, 5);
   const nameOf = (m) => app.state.goals.find((g) => g.id === m.goal_id)?.name ?? 'Goal';
   const target = view.goals.reduce((t, g) => t + g.target, 0);
   const saved = view.goals.reduce((t, g) => t + g.saved, 0);
@@ -385,11 +385,11 @@ export function Goals({ app }) {
           <small>${view.to_save > 0 && view.to_save < view.savings_plan ? `${money(view.savings_plan - view.to_save)} of ${money(view.savings_plan)} done` : view.to_save > 0 ? `This cycle, until ${shortDate(view.until)}` : `${money(view.savings_plan)} saved this cycle`}</small></p>
           ${next && html`<button type="button" class="primary" onClick=${() => (view.goals.filter((g) => g.still_to_save > 0).length > 1 ? app.open('set-aside') : app.open('move', { goal: next, direction: 'in' }))}>Set Aside</button>`}`
         : html`<p><small>Set a monthly contribution on a goal, and Montra keeps that money apart before you spend.</small></p>`}</div></section>`}
-    ${view.goals.length ? html`<div class="goal-list">${view.goals.map((g) => html`<${GoalCard} key=${g.id} app=${app} g=${g} />`)}</div>`
+    <div class=${`goals-main ${moves.length ? 'beside' : ''}`}><div>${view.goals.length ? html`<div class="goal-list">${view.goals.map((g) => html`<${GoalCard} key=${g.id} app=${app} g=${g} />`)}</div>`
       : html`<div class="starters"><h2>What are you saving for?</h2><p>Pick one to start. You can name it anything you like.</p>
         <ul>${GOAL_TYPES.slice(0, 8).map((type) => html`<li key=${type}><button type="button" onClick=${() => app.open('goal', { goal: { picked: type } })}><${Badge} name=${type} icon=${GOAL_ICONS[type]} />${type}</button></li>`)}</ul></div>`}
-    ${view.jar && html`<${JarLink} app=${app} />`}
-    ${moves.length > 0 && html`<${Section} title="Savings Activity" class="activity"><ul class="rows">${moves.map((m) => html`<li class="row" key=${m.id}><${Badge} name=${nameOf(m)} /><span class="grow"><strong>${nameOf(m)}</strong><small>${m.amount > 0 ? 'Added' : 'Withdrawn'}, ${fullDate(m.date)}</small></span><span class=${`num ${m.amount > 0 ? 'in' : ''}`}>${m.amount > 0 ? '+' : '−'}${money(Math.abs(m.amount))}</span></li>`)}</ul><//>`}</div>`;
+    <${JarLink} app=${app} /></div>
+    ${moves.length > 0 && html`<${Section} title="Savings Activity" class="activity"><ul class="rows">${moves.map((m) => html`<li class="row" key=${m.id}><${Badge} name=${nameOf(m)} /><span class="grow"><strong>${nameOf(m)}</strong><small>${m.amount > 0 ? 'Added' : 'Withdrawn'}, ${fullDate(m.date)}</small></span><span class=${`num ${m.amount > 0 ? 'in' : ''}`}>${m.amount > 0 ? '+' : '−'}${money(Math.abs(m.amount))}</span></li>`)}</ul><//>`}</div></div>`;
 }
 
 // ---------- Assistant ----------
