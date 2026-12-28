@@ -21,6 +21,8 @@ There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
     safe to spend = cash now - unpaid bills due before your next income - savings still planned - credit card debt
 
 - **Bills** are set aside while unpaid. Paying one lowers cash and the amount set aside together, so safe-to-spend doesn't move.
+- **Paydays** follow days of the month (15 and 30, and so on; a short month uses its last day). Income set to be added by itself is recorded on its payday the next time anything opens the records, dated that payday. The person can say it is late or that the amount was different.
+- **The automatic budget** (`public/autoplan.js`) takes bills and family support from the monthly income, saves 10%, 20% or 30% of the rest, and splits what is left by lifestyle answers and up to 90 days of real spending. It is plain arithmetic, not an AI service. It is worked out again on each payday, and leaves amounts set by hand alone.
 - **Savings** leave cash when you move them to a goal. They are protected, and are never counted as an expense.
 - **Installments** split a total exactly. Fees are only what you type in.
 - **Accounts** say where the money is: e-wallets, banks and cash. Everyday accounts add up to cash; savings accounts hold goal money and other savings.

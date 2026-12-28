@@ -7,7 +7,7 @@ import { overview } from './money.js';
 import { dayOf } from './dates.js';
 import { fullDate, money, shortDate } from './format.js';
 import { BillPicker } from './billpicker.js';
-import { INCOME_SOURCES, goalFields, goalName, nameOf, pick } from './choices.js';
+import { INCOME_SOURCES, cycleFor, goalFields, goalName, nameOf, payFields, payReady, payStart, pick } from './choices.js';
 import { emailProblem, passwordProblem, passwordRules, usernameProblem } from './rules.js';
 import { Wordmark } from './brand.js';
 
@@ -210,17 +210,13 @@ function readDraft(who) {
   } catch { return {}; }
 }
 const entries = ({ income, bills, goal }) => ({ income: income ? [nameOf(income)] : [], bills: bills ?? [], goals: goal ? [goalName(goal)] : [] });
-/** The budget follows payday. Without an income, the cycle already chosen stays. */
-const cycleFor = (income) => (!income ? {} : {
-  cycle_type: income.repeats, ...(income.repeats === 'monthly' ? { cycle_day: Math.min(28, dayOf(income.next_date)) } : {}),
-});
 
 /** The last step: everything typed so far, and what it adds up to, before anything is saved. */
 function Review({ state, data, edit }) {
   const { income, bills, goals } = entries(data);
   const cash = data.cash?.cash ?? overview(state).cash;
   const goal = goals[0];
-  const settings = { ...state.settings, ...cycleFor(data.income), cycle_start: state.settings.cycle_start ?? state.today, cycle_end: state.settings.cycle_end ?? state.today };
+  const settings = { ...state.settings, ...cycleFor(entries(data).income[0]), cycle_start: state.settings.cycle_start ?? state.today, cycle_end: state.settings.cycle_end ?? state.today };
   const planned = { ...state, settings, transactions: state.transactions,
     income: [...state.income, ...income],
     bills: [...state.bills, ...bills.map((b, i) => ({ ...b, id: -1 - i, due_day: dayOf(b.due_date), paid: 0, payments_made: 0 }))],
@@ -262,10 +258,12 @@ export function Welcome({ app }) {
     const { basics } = data;
     await api('POST', 'setup', {
       ...entries(data), ...(data.cash ? { cash: data.cash.cash } : {}),
-      settings: { ...basics, ...cycleFor(data.income) },
+      settings: { ...basics, ...cycleFor(entries(data).income[0]) },
     });
     sessionStorage.removeItem(DRAFT);
     app.go('home'); await app.reload();
+    const income = entries(data).income[0];
+    if (income && income.repeats !== 'irregular') app.open('autoplan', { first: true }); // the numbers are in, so the budget can be too
   });
 
   const steps = [
@@ -275,12 +273,11 @@ export function Welcome({ app }) {
         ...(hasRecords(state) ? [] : [{ name: 'currency', label: 'Currency', kind: 'select', quiet: true, options: CURRENCY }]), // later on, Profile converts it
       ]} onSubmit=${(basics) => next({ basics })} />
       ${!state.bills.length && !state.goals.length && !state.transactions.length && html`<p class="hint">Just exploring? <button type="button" class="link" disabled=${working} onClick=${() => run(async () => { await api('POST', 'sample'); sessionStorage.removeItem(DRAFT); app.go('home'); await app.reload(); })}>Use sample data</button></p>`}`],
-    ['What is your main source of income?', 'You can add more sources later.', html`<${Form} submit="Continue" initial=${{ repeats: 'monthly', ...data.income }} secondary=${skip('income')} fields=${[
+    ['What is your main source of income?', 'You can add more sources later.', html`<${Form} submit="Continue" initial=${data.typed ?? payStart()} secondary=${skip('income')} fields=${[
       ...pick('Income Source', 'Source Name', INCOME_SOURCES),
       { name: 'amount', label: 'Amount', kind: 'money', required: true },
-      { name: 'repeats', label: 'Frequency', kind: 'select', quiet: true, options: [['monthly', 'Monthly'], ['semimonthly', 'Twice a month'], ['weekly', 'Weekly'], ['irregular', 'Irregular']] },
-      { name: 'next_date', label: 'Next Payment Date', kind: 'date', required: true, show: (v) => v.repeats !== 'irregular' },
-    ]} onSubmit=${(income) => next({ income })} />`],
+      ...payFields(state.today),
+    ]} onSubmit=${(typed) => next({ typed: { ...payStart(), ...typed }, income: payReady(typed, state.today) })} />`],
     ['What is your current balance?', 'Include cash, bank accounts and e-wallets. Leave out money already set aside as savings.', html`<${Form} submit="Continue" initial=${data.cash} secondary=${skip('cash')} fields=${[
       { name: 'cash', label: 'Current Balance', kind: 'money', zero: true, required: true },
     ]} onSubmit=${(cash) => next({ cash })} />`],

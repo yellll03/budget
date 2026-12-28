@@ -6,6 +6,7 @@ import { addDays, dayOfWeek, startOfWeek } from './dates.js';
 import { cycleAt, purchase } from './money.js';
 import { money, shortDate, symbol } from './format.js';
 import { balanceUnknown } from './checks.js';
+import { mainIncome } from './autoplan.js';
 
 const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
 const down = (amount, step = 1000) => Math.floor(amount / step) * step; // to ₱10
@@ -128,7 +129,7 @@ function noPlan(state, view) {
     brief: 'Give one or two categories a limit, such as food or transportation.',
     id: 'plan', topic: 'Budget', title: 'Set your first category budget',
     body: 'Give one or two categories an amount, such as food or transport. You don’t need to plan every peso.',
-    facts: [], action: { type: 'go', label: 'Set Budget', to: 'budget', tab: 'plan' },
+    facts: [], action: mainIncome(state) ? { type: 'autoplan', label: 'Plan It for Me' } : { type: 'go', label: 'Set Budget', to: 'budget', tab: 'plan' },
   };
 }
 

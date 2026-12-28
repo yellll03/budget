@@ -185,7 +185,7 @@ export function Field({ field, value, values, error, warning, onChange, onLeave 
     return html`<fieldset class="field"><legend>${field.label}</legend><div class="choice">
       ${field.options.map(([option, label]) => html`<label key=${option}>
         <input type="radio" name=${`${id}-choice`} checked=${value === option} onChange=${() => onChange(option)} /><span>${label}</span></label>`)}
-    </div></fieldset>`;
+    </div>${field.hint && html`<p class="hint" aria-live="polite">${field.hint}</p>`}</fieldset>`;
   }
   if (kind === 'chips') {
     return html`<fieldset class="field"><legend>${field.label}</legend><div class="pick">

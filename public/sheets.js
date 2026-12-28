@@ -2,13 +2,14 @@
 import { html, useEffect, useState } from './react.js';
 import { Badge, Facts, Form, GoesStays, Guard, Icon, ShareBar, Sheet, Statement, openSheet } from './ui.js';
 import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
-import { addDays, addMonths, daysBetween } from './dates.js';
+import { addDays, addMonths, daysBetween, readDays } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
 import { noticeGroups, noticesFor } from './notices.js';
 import { Reminders } from './pages.js';
 import { BalanceChart } from './balance.js';
 import { BillPicker } from './billpicker.js';
-import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
+import { INCOME_SOURCES, goalFields, goalName, nameOf, pairFields, pairOf, pairStart, payFields, payReady, payStart, pick, picked } from './choices.js';
+import { AutoPlan } from './autoplan-sheet.js';
 import { amountDue, goalProgress, overview, paidTowards, purchase } from './money.js';
 import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
 import { afterDeleting, balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, sourceProblem, transactionWarning } from './checks.js';
@@ -158,26 +159,48 @@ const Category = ({ app, category = {} }) => html`<${Form}
   }} />`;
 
 const Income = ({ app, source = {} }) => html`<${Form}
-  initial=${{ repeats: 'monthly', ...source, ...picked(source.name, INCOME_SOURCES) }} submit=${source.id ? 'Save Changes' : 'Add Income Source'}
+  initial=${{ ...payStart(source), ...(source.id ? {} : { account_id: usualAccount(app.state, 'income') }), ...picked(source.name, INCOME_SOURCES) }} submit=${source.id ? 'Save Changes' : 'Add Income Source'}
   fields=${[
     ...pick('Income Source', 'Source Name', INCOME_SOURCES),
     { name: 'amount', label: 'Amount', kind: 'money', required: true },
-    { name: 'repeats', label: 'Frequency', kind: 'select', quiet: true, options: [['monthly', 'Monthly'], ['semimonthly', 'Twice a month'], ['weekly', 'Weekly'], ['irregular', 'Irregular']] },
-    { name: 'next_date', label: 'Next Payment Date', kind: 'date', required: true, show: (v) => v.repeats !== 'irregular' },
+    ...payFields(app.state.today),
+    ...accountField(app.view, 'everyday', 'Goes Into'),
   ]}
-  onSubmit=${(v) => { const ready = nameOf(v); return app.act(source.id ? 'Changes saved' : `${ready.name.trim()} added`, source.id ? 'PUT' : 'POST', `income${source.id ? `/${source.id}` : ''}`, ready); }}
+  onSubmit=${(v) => { const ready = payReady(nameOf(v), app.state.today); return app.act(source.id ? 'Changes saved' : `${ready.name.trim()} added`, source.id ? 'PUT' : 'POST', `income${source.id ? `/${source.id}` : ''}`, ready); }}
   remove=${source.id && {
     what: 'Income Source', question: `Delete ${source.name}? Income already recorded will stay.`,
     run: () => app.act(`${source.name} deleted`, 'DELETE', `income/${source.id}`),
   }} />`;
 
-const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initial=${{ amount: source.amount, date: app.state.today, account_id: usualAccount(app.state, 'income') }}
+const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initial=${{ amount: source.amount, date: app.state.today, account_id: source.account_id ?? usualAccount(app.state, 'income') }}
   fields=${[
     { name: 'amount', label: 'Amount Received', kind: 'money', required: true },
     { name: 'date', label: 'Date Received', kind: 'date', required: true, latest: app.state.today, check: notFuture(app.state.today) },
     ...accountField(app.view, 'everyday', 'Received In'),
   ]}
-  onSubmit=${(v) => app.act((view) => `${source.name} added. ${leftToSpend(view)}`, 'POST', `income/${source.id}/receive`, v, { then: splitNext(v.amount) })} />`;
+  onSubmit=${(v) => app.act((view) => `${source.name} added. ${leftToSpend(view)}`, 'POST', `income/${source.id}/receive`, v, { then: splitNext(v.amount) })} />
+  ${!source.auto && source.repeats !== 'irregular' && html`<p class="hint">Tired of recording this? <button type="button" class="link" onClick=${() => app.open('income', { source })}>Let Montra add it on payday</button></p>`}`;
+
+/** Pay that Montra added by itself. The person says it is here, that the amount was different, or that it is late. */
+function PayCame({ app, entry }) {
+  const [other, setOther] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [working, setWorking] = useState(false);
+  const place = app.state.accounts.find((a) => a.id === entry.account_id)?.name;
+  const send = (message, body, then) => app.act(message, 'POST', `transactions/${entry.id}/check`, body, then && { then });
+  const answer = async (work) => { setWorking(true); setFailure(''); try { await work(); } catch (error) { setFailure(error.message); setWorking(false); } };
+  if (other) {
+    return html`<${Form} submit="Save Amount" initial=${{ amount: entry.amount }} secondary=${html`<button type="button" class="link" onClick=${() => setOther(false)}>Back</button>`}
+      fields=${[{ name: 'amount', label: 'Amount Received', kind: 'money', required: true, big: true, first: true, hint: `Montra added ${money(entry.amount)}.` }]}
+      onSubmit=${(v) => send((view) => `${entry.note} saved. ${leftToSpend(view)}`, { answer: 'here', amount: v.amount }, splitNext(v.amount))} />`;
+  }
+  return html`<div class="pay-came"><p class="big num">+${money(entry.amount)}</p>
+    <p class="lead">Added on ${fullDate(entry.date)}${place ? ` to ${place}` : ''}. Is it in your account?</p>
+    <div class="buttons"><button type="button" class="primary" disabled=${working} onClick=${() => answer(() => send((view) => `Great. ${leftToSpend(view)}`, { answer: 'here' }, splitNext(entry.amount)))}>Yes, It Is Here</button>
+      <button type="button" disabled=${working} onClick=${() => setOther(true)}>Different Amount</button>
+      <button type="button" disabled=${working} onClick=${() => answer(() => send('Taken out of your balance. Montra will ask again', { answer: 'not_yet' }))}>Not Yet</button></div>
+    ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}</div>`;
+}
 
 function Goal({ app, goal = {} }) {
   const { state, view } = app;
@@ -259,15 +282,17 @@ function SetAside({ app, income }) {
       ${(v) => html`<div class="leaves"><p><span>Set aside in all</span><strong class="num">${money(total(v))}</strong></p></div>`}<//>`;
 }
 
-const Cycle = ({ app, renew }) => html`<${Form} initial=${renew ? { ...app.state.settings, cycle_start: app.state.today, cycle_end: addDays(app.state.today, daysBetween(app.state.settings.cycle_start, app.state.settings.cycle_end)) } : app.state.settings} submit="Save Changes"
+const Cycle = ({ app, renew }) => html`<${Form} initial=${renew ? { ...app.state.settings, cycle_start: app.state.today, cycle_end: addDays(app.state.today, daysBetween(app.state.settings.cycle_start, app.state.settings.cycle_end)) } : { ...app.state.settings, cycle_day: Number(readDays(app.state.settings.pay_days, 1)?.[0] ?? app.state.settings.cycle_day), ...pairStart(readDays(app.state.settings.pay_days, 2) ?? [1, 16]) }} submit="Save Changes"
   fields=${[
     { name: 'cycle_type', label: 'Budget Cycle', kind: 'select', quiet: true, options: [['monthly', 'Monthly'], ['semimonthly', 'Twice a month'], ['weekly', 'Weekly'], ['irregular', 'Irregular income'], ['custom', 'Custom dates']] },
-    { name: 'cycle_day', label: 'Start Day of the Month', kind: 'number', required: true, hint: 'For example, the day you’re usually paid.', show: (v) => v.cycle_type === 'monthly', check: (v) => (Number(v) >= 1 && Number(v) <= 28 ? '' : 'Enter a day from 1 to 28.') },
+    { name: 'cycle_day', label: 'Start Day of the Month', kind: 'number', required: true, hint: 'For example, the day you’re usually paid.', show: (v) => v.cycle_type === 'monthly', check: (v) => (Number(v) >= 1 && Number(v) <= 31 ? '' : 'Enter a day from 1 to 31.') },
+    ...pairFields((v) => v.cycle_type === 'semimonthly').map((field) => (field.name === 'pair' ? { ...field, label: 'Starts On' } : { ...field, label: field.label.replace('Payday', 'Start Day') })),
     { name: 'week_start', label: 'Start Day of the Week', kind: 'select', numeric: true, quiet: true, options: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => [i, d]), show: (v) => v.cycle_type === 'weekly' },
     { name: 'cycle_start', label: 'Start Date', kind: 'date', value: app.state.today, required: true, show: (v) => v.cycle_type === 'custom' || v.cycle_type === 'irregular' },
     { name: 'cycle_end', label: 'End Date', kind: 'date', required: true, check: (value, v) => (v.cycle_start && value <= v.cycle_start ? 'End date must be after the start date.' : ''), show: (v) => v.cycle_type === 'custom' || v.cycle_type === 'irregular' },
   ]}
-  onSubmit=${(v) => app.act('Budget cycle updated', 'PUT', 'settings', v)} />
+  onSubmit=${({ pair, first_day, second_day, cycle_day: day, ...v }) => app.act('Budget cycle updated', 'PUT', 'settings', { ...v,
+    ...(v.cycle_type === 'monthly' ? { pay_days: String(day) } : v.cycle_type === 'semimonthly' ? { pay_days: pairOf({ repeats: 'semimonthly', pair, first_day, second_day }) } : {}) })} />
   <p class="hint">Plans set per month or per week are adjusted to fit the cycle you choose.</p>`;
 
 const Lifestyle = ({ app }) => html`<${Form} initial=${app.state.settings.preferences} submit="Save"
@@ -394,6 +419,7 @@ const SHEETS = {
   pay: [(p) => `Pay ${p.bill.name}`, Pay],
   category: [(p) => (p.category?.id ? `Edit ${p.category.name}` : 'Add Category'), Category],
   income: [(p) => (p.source?.id ? `Edit ${p.source.name}` : 'Add Income Source'), Income],
+  autoplan: [() => 'Automatic Budget', AutoPlan], 'pay-came': [(p) => `Your ${p.entry.note} came in`, PayCame],
   receive: [(p) => `${p.source.name} received`, Receive],
   goal: [(p) => (p.goal?.id ? `Edit ${p.goal.name}` : 'New Goal'), Goal],
   move: [(p) => (p.direction === 'in' ? `Add to ${p.goal.name}` : `Withdraw from ${p.goal.name}`), Move],

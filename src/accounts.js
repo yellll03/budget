@@ -117,8 +117,9 @@ export function openAccounts(dataDir, today, cloud = null) {
 
   /** Runs work(budget) on one person's records, and finishes once anything it changed is saved. */
   async function withBudget(userId, work) {
-    if (!cloud) return work(budgetFor(userId));
-    return cloud.use(cloudKey(userId), budgetFile(userId), work);
+    const upToDate = (budget) => { budget.collect(); return work(budget); }; // pay that came since last time goes in first
+    if (!cloud) return upToDate(budgetFor(userId));
+    return cloud.use(cloudKey(userId), budgetFile(userId), upToDate);
   }
   function cloudKey(userId) {
     const user = get('SELECT cloud_key FROM users WHERE id = ?', userId);

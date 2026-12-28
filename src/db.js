@@ -64,7 +64,7 @@ const SCHEMA = `
 
 const STARTER_CATEGORIES = ['Food', 'Transport', 'School', 'Load and data', 'Fun', 'Other'];
 
-export const VERSION = 8;
+export const VERSION = 9;
 
 const MONTRA = `
   ALTER TABLE categories RENAME COLUMN weekly_limit TO plan;
@@ -167,6 +167,18 @@ const CARDS = `
 const CURRENCY = ['settings', 'accounts', 'categories', 'income', 'bills', 'goals', 'transactions', 'goal_moves', 'transfers']
   .map((table) => `ALTER TABLE ${table} ADD COLUMN was TEXT;`).join('\n');
 
+// Paydays Montra knows by itself, and income it adds on the day.
+const PAYDAYS = `
+  ALTER TABLE income ADD COLUMN pay_days TEXT;                      -- days of the month, such as "15,30"
+  ALTER TABLE income ADD COLUMN early INTEGER NOT NULL DEFAULT 0;   -- 1: paid on Friday when payday is on a weekend
+  ALTER TABLE income ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;    -- 1: recorded on payday without asking
+  ALTER TABLE income ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0; -- 1: this payday is late, so ask instead
+  ALTER TABLE income ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+  ALTER TABLE transactions ADD COLUMN income_id INTEGER REFERENCES income(id) ON DELETE SET NULL;
+  ALTER TABLE transactions ADD COLUMN auto_on TEXT;                 -- the payday it was added for, until the person has checked it
+  ALTER TABLE settings ADD COLUMN pay_days TEXT;                    -- the budget cycle starts on these days
+`;
+
 function upgradeToMontra(db, today) {
   const old = db.prepare('SELECT weekly_allowance, week_start FROM settings').get();
   const used = old.weekly_allowance != null || Boolean(db.prepare(`
@@ -214,7 +226,8 @@ export function openDatabase(file, today) {
     if (version < 5) db.exec(NOTES);
     if (version < 6) db.exec(ACCOUNTS);
     if (version < 7) db.exec(CARDS);
-    db.exec(CURRENCY);
+    if (version < 8) db.exec(CURRENCY);
+    if (version < 9) db.exec(PAYDAYS);
     if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('The upgrade left records without an account.');
     db.exec(`PRAGMA user_version = ${VERSION}`);
   });

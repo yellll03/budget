@@ -1,5 +1,5 @@
 // What belongs on each day of the calendar, worked out from the person's records.
-import { addDays, daysBetween, nextDate } from './dates.js';
+import { addDays, daysBetween, nextDate, nextPayday } from './dates.js';
 import { obligations } from './money.js';
 
 /** A map of date -> { bills, paid, income, received, goals, notes, spent } from `start` to `end`. */
@@ -16,7 +16,7 @@ export function calendarDays(state, start, end) {
     let date = source.next_date;
     for (let i = 0; date && date <= end && i < 400; i++) {
       if (inside(date)) on(date).income.push({ source, date, current: i === 0 });
-      date = source.repeats === 'irregular' ? null : nextDate(date, source.repeats, source.pay_day ?? undefined);
+      date = nextPayday(source, date);
     }
   }
   for (const goal of state.goals) if (goal.deadline && inside(goal.deadline)) on(goal.deadline).goals.push(goal);

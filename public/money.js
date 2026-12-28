@@ -2,7 +2,7 @@
 // Nothing in this file guesses, and the assistant only ever reads these results.
 // Amounts are whole centavos.
 
-import { addDays, addMonths, daysBetween, nextDate, startOfWeek } from './dates.js';
+import { addDays, addMonths, daysBetween, nextDate, readDays, startOfWeek } from './dates.js';
 
 const sum = (list, pick = (x) => x) => list.reduce((total, item) => total + pick(item), 0);
 const within = (date, period) => date >= period.start && date <= period.end;
@@ -14,6 +14,12 @@ export function cycleAt(settings, date) {
   if (type === 'weekly') {
     const start = startOfWeek(date, settings.week_start);
     return { type, start, end: addDays(start, 6) };
+  }
+  const paydays = type === 'semimonthly' ? readDays(settings.pay_days, 2) : type === 'monthly' ? readDays(settings.pay_days, 1) : null;
+  if (paydays) { // from one payday to the day before the next
+    const month = `${date.slice(0, 7)}-01`;
+    const starts = [-1, 0, 1].flatMap((n) => paydays.map((day) => addMonths(month, n, day)));
+    return { type, start: starts.filter((start) => start <= date).at(-1), end: addDays(starts.find((start) => start > date), -1) };
   }
   if (type === 'semimonthly') {
     const first = `${date.slice(0, 7)}-01`;
@@ -88,10 +94,13 @@ export function obligations(state, until) {
 export const savedIn = (state, goalId, period) =>
   sum(state.moves.filter((m) => m.goal_id === goalId && (!period || within(m.date, period))), (m) => m.amount);
 
+/** The automatic budget was turned on between paydays, so what it saves is taken from the next pay and not from what is left of the last. */
+export const waitsForPay = (state) => { const auto = state.settings.preferences?.autoplan; return Boolean(auto?.on && auto.from > state.today); };
+
 export function goalProgress(state, goal, cycle) {
   const saved = savedIn(state, goal.id);
   const left = Math.max(0, goal.target - saved);
-  const planned = left > 0 || savedIn(state, goal.id, cycle) > 0 ? forCycle(goal.plan, 'month', cycle) : 0;
+  const planned = !waitsForPay(state) && (left > 0 || savedIn(state, goal.id, cycle) > 0) ? forCycle(goal.plan, 'month', cycle) : 0;
   const putIn = savedIn(state, goal.id, cycle);
   const stillToSave = Math.min(left, Math.max(0, planned - putIn));
 

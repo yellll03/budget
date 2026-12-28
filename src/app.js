@@ -26,6 +26,8 @@ function buildRoutes() {
     ['GET', '/api/state', ({ budget }) => budget.getState()],
     ['POST', '/api/undo', ({ budget, body }) => budget.undo(body)],
     ['PUT', '/api/settings', ({ budget, body, rates }) => budget.saveSettings(body, rates)],
+    ['PUT', '/api/autoplan', ({ budget, body }) => budget.saveAutoplan(body)],
+    ['POST', '/api/transactions/:id/check', ({ budget, id, body }) => budget.checkPay(id, body)],
     ['PUT', '/api/plans', ({ budget, body }) => budget.savePlans(body)],
     ['POST', '/api/setup', ({ budget, body }) => budget.setUp(body)],
     ['POST', '/api/sample', ({ budget }) => budget.loadSample()],

@@ -3,8 +3,9 @@
 
 import { randomBytes } from 'node:crypto';
 import { convert, hasMoney } from './convert.js';
-import { addDays, addMonths, dayOf, isDate, nextDate } from './dates.js';
+import { addDays, addMonths, dayOf, dayOfWeek, isDate, nextDate, nextPayday, payDaysOf, readDays } from './dates.js';
 import { inTransaction } from './db.js';
+import { ANSWERS, autoPlan, mainIncome } from '../public/autoplan.js';
 import { JAR_AMOUNTS, amountDue, overview, paidTowards, splitPayments } from '../public/money.js';
 
 export class InputError extends Error {
@@ -56,6 +57,13 @@ function pastDate(value, today, field = 'date', unchanged = undefined) {
 function oneOf(value, options, field) {
   if (!options.includes(value)) throw wrong(field, 'Choose one of the options.');
   return value;
+}
+
+/** Paydays, as text like "15,30". */
+function payDays(value, repeats) {
+  const days = readDays(value, { monthly: 1, semimonthly: 2 }[repeats]);
+  if (!days) throw wrong('pay_days', repeats === 'semimonthly' ? 'Choose two different days, the earlier one first.' : 'Choose a day of the month.');
+  return days.join(',');
 }
 
 export function createBudget(db, today) {
@@ -190,7 +198,11 @@ export function createBudget(db, today) {
     if ('cycle_day' in input) {
       if (!Number.isInteger(input.cycle_day) || input.cycle_day < 1 || input.cycle_day > 28) throw wrong('cycle_day', 'Choose a day from 1 to 28.');
       next.cycle_day = input.cycle_day;
+      next.pay_days = null;
     }
+    if (input.pay_days != null) next.pay_days = payDays(input.pay_days, next.cycle_type);
+    if (!readDays(next.pay_days, { monthly: 1, semimonthly: 2 }[next.cycle_type])) next.pay_days = null;
+    if (next.pay_days && next.cycle_type === 'monthly') next.cycle_day = Math.min(28, Number(next.pay_days));
     if (next.cycle_type === 'custom' || next.cycle_type === 'irregular') {
       if ('cycle_start' in input) next.cycle_start = date(input.cycle_start, 'cycle_start');
       if ('cycle_end' in input) next.cycle_end = date(input.cycle_end, 'cycle_end');
@@ -204,8 +216,8 @@ export function createBudget(db, today) {
     }
     if ('onboarded' in input) next.onboarded = input.onboarded ? 1 : 0;
     if ('preferences' in input) {
-      const preferences = input.preferences;
-      if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) throw new InputError('Those preferences are not valid.');
+      if (!isObject(input.preferences)) throw new InputError('Those preferences are not valid.');
+      const { autoplan: _, ...preferences } = input.preferences; // only saveAutoplan changes that
       if ('commute_fare' in preferences) optionalMoney(preferences.commute_fare, 'commute_fare');
       for (const name of ['commute_minutes', 'ride_minutes', 'late_trips']) {
         const value = preferences[name];
@@ -231,7 +243,8 @@ export function createBudget(db, today) {
     if (clash && clash.id !== id) throw wrong('name', `You already have a category called ${name}.`);
     if (id == null) run('INSERT INTO categories (name, plan, plan_every) VALUES (?, ?, ?)', name, plan, every);
     else {
-      find('categories', id, 'category');
+      const old = find('categories', id, 'category');
+      if (old.plan !== plan || old.plan_every !== every) keepMine(`c${id}`);
       run('UPDATE categories SET name = ?, plan = ?, plan_every = ? WHERE id = ?', name, plan, every, id);
     }
   }
@@ -249,25 +262,132 @@ export function createBudget(db, today) {
     for (const { id, plan } of input.categories) {
       find('categories', id, 'category');
       run('UPDATE categories SET plan = ? WHERE id = ?', optionalMoney(plan, 'plan'), id);
+      keepMine(`c${id}`);
     }
     for (const { id, plan } of input.goals) {
       find('goals', id, 'goal');
       run('UPDATE goals SET plan = ? WHERE id = ?', optionalMoney(plan, 'plan'), id);
+      keepMine(`g${id}`);
     }
+  }
+
+  // ---------- The automatic budget ----------
+
+  const preferencesNow = () => JSON.parse(one('SELECT preferences FROM settings').preferences);
+  const saveAnswers = (autoplan) => run('UPDATE settings SET preferences = ?', JSON.stringify({ ...preferencesNow(), autoplan }));
+
+  /** An amount the person set by hand stays as it is when the budget is worked out again on payday. */
+  function keepMine(key) {
+    const { autoplan } = preferencesNow();
+    if (autoplan?.on && !autoplan.mine.includes(key)) saveAnswers({ ...autoplan, mine: [...autoplan.mine, key] });
+  }
+
+  function applyPlan(plan, mayAdd) {
+    for (const { id, name, plan: amount } of plan.categories) {
+      if (id != null) run("UPDATE categories SET plan = ?, plan_every = 'month' WHERE id = ?", amount || null, id);
+      else if (mayAdd && amount) run("INSERT INTO categories (name, plan, plan_every) VALUES (?, ?, 'month')", name, amount);
+    }
+    for (const { id, name, target, plan: amount } of plan.goals) {
+      if (id != null) run('UPDATE goals SET plan = ? WHERE id = ?', amount || null, id);
+      else if (mayAdd && amount) run('INSERT INTO goals (name, target, plan) VALUES (?, ?, ?)', name, target, amount);
+    }
+  }
+
+  /** Turns the automatic budget on or changes its answers. The amounts are worked out here, never taken from the request. */
+  function saveAutoplan(input) {
+    if (input.on === false) { saveAnswers({ ...preferencesNow().autoplan, on: false }); return; }
+    const answers = Object.fromEntries(Object.entries(ANSWERS).map(([name, options]) => [name, oneOf(input[name], Object.keys(options), name)]));
+    const state = getState();
+    const plan = autoPlan(state, overview(state), { ...answers, family: optionalMoney(input.family, 'family') ?? 0, mine: [] });
+    if (plan.problem) throw new InputError(plan.problem);
+    applyPlan(plan, true);
+    const main = mainIncome(state); // the budget starts again on payday
+    if (main.repeats === 'weekly') saveSettings({ cycle_type: 'weekly', week_start: dayOfWeek(main.next_date) });
+    else saveSettings({ cycle_type: main.repeats, pay_days: payDaysOf(main).join(',') });
+    const { received, cycle } = overview(getState());
+    saveAnswers({ ...answers, mine: [], on: true, updated: today(), from: received > 0 ? null : addDays(cycle.end, 1) });
+  }
+
+  /** On payday, the same answers are used again with what the person has really spent since. */
+  function refreshPlan() {
+    const { autoplan } = preferencesNow();
+    if (!autoplan?.on) return;
+    const state = getState();
+    const plan = autoPlan(state, overview(state), autoplan);
+    if (plan.problem) return;
+    applyPlan(plan, false);
+    saveAnswers({ ...autoplan, updated: today() });
   }
 
   // ---------- Income sources ----------
 
   function saveIncome(id, input) {
     const repeats = oneOf(input.repeats, ['weekly', 'semimonthly', 'monthly', 'irregular'], 'repeats');
-    const next = input.next_date ? date(input.next_date, 'next_date') : null;
+    const old = id == null ? null : find('income', id, 'income source');
+    const early = input.early ? 1 : 0;
+    let days = null;
+    let next = null;
+    if (input.pay_days != null && ['monthly', 'semimonthly'].includes(repeats)) {
+      days = payDays(input.pay_days, repeats);
+      const same = old?.next_date && old.repeats === repeats && old.early === early && payDaysOf(old).join(',') === days;
+      next = same ? old.next_date : nextPayday({ repeats, pay_days: days, early }, today()); // today's pay may already be in the balance
+    } else next = input.next_date ? date(input.next_date, 'next_date') : null;
     if (!next && repeats !== 'irregular') throw wrong('next_date', 'Enter the next date you expect it.');
-    const values = [text(input.name, 'name'), money(input.amount), repeats, next, next ? dayOf(next) : null];
-    if (id == null) return run('INSERT INTO income (name, amount, repeats, next_date, pay_day) VALUES (?, ?, ?, ?, ?)', ...values);
-    const old = find('income', id, 'income source');
-    if (old.next_date === next) values[4] = old.pay_day;
-    return run('UPDATE income SET name = ?, amount = ?, repeats = ?, next_date = ?, pay_day = ? WHERE id = ?', ...values, id);
+    const row = {
+      name: text(input.name, 'name'), amount: money(input.amount), repeats, next_date: next, pay_days: days, early,
+      pay_day: old && old.next_date === next ? old.pay_day : next ? dayOf(next) : null,
+      auto: input.auto && repeats !== 'irregular' ? 1 : 0,
+      waiting: next && next <= today() ? 1 : 0, // a payday that has already come is asked about first
+      account_id: accountId('account_id' in input ? input.account_id : old?.account_id, 'everyday'),
+    };
+    const names = Object.keys(row);
+    if (old) return run(`UPDATE income SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`, ...Object.values(row), id);
+    return run(`INSERT INTO income (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(row));
   }
+
+  /**
+   * Adds the pay that has come since the person was last here, dated on its payday. This runs before anything
+   * is read or changed, so it makes no difference whether the app was open that day.
+   */
+  function collect() {
+    const now = today();
+    const ready = all('SELECT * FROM income WHERE auto = 1 AND waiting = 0 AND next_date <= ?', now);
+    if (!ready.length) return;
+    inTransaction(db, () => {
+      for (const source of ready) {
+        const place = one("SELECT id FROM accounts WHERE id = ? AND use = 'everyday'", source.account_id)?.id ?? null;
+        let next = source.next_date;
+        for (let i = 0; next && next <= now && i < 60; i++) {
+          // The person may have typed it in themselves a little earlier.
+          const typed = one(`SELECT id FROM transactions WHERE type = 'income' AND income_id IS NULL AND amount = ? AND lower(note) = lower(?)
+            AND date BETWEEN ? AND ?`, source.amount, source.name, addDays(next, -3), addDays(next, 1));
+          if (typed) run('UPDATE transactions SET income_id = ? WHERE id = ?', source.id, typed.id);
+          else {
+            run("INSERT INTO transactions (type, amount, date, note, account_id, income_id, auto_on) VALUES ('income', ?, ?, ?, ?, ?, ?)",
+              source.amount, next, source.name, place, source.id, next);
+          }
+          next = nextPayday(source, next);
+        }
+        run('UPDATE income SET next_date = ? WHERE id = ?', next, source.id);
+      }
+      refreshPlan();
+    });
+  }
+
+  /** The answer to "your pay was added": it is here (perhaps with another amount), or it has not come yet. */
+  function checkPay(id, input) {
+    const entry = find('transactions', id, 'transaction');
+    if (!entry.auto_on) throw new InputError('That was already checked.', 409);
+    if (oneOf(input.answer, ['here', 'not_yet'], 'answer') === 'here') {
+      run('UPDATE transactions SET amount = ?, auto_on = NULL WHERE id = ?', input.amount == null ? entry.amount : money(input.amount), id);
+      return;
+    }
+    run('DELETE FROM transactions WHERE id = ?', id);
+    const source = one('SELECT * FROM income WHERE id = ?', entry.income_id);
+    // Asked about again until it comes. An older payday, with a later one already in, is only removed.
+    if (source && source.next_date === nextPayday(source, entry.auto_on)) run('UPDATE income SET next_date = ?, waiting = 1 WHERE id = ?', entry.auto_on, source.id);
+  }
+
   /** Money on hand right now, savings goals left out. The same sum as overview() in money.js. */
   const cashNow = () => one(`SELECT (SELECT opening_cash FROM settings)
       + (SELECT COALESCE(SUM(CASE type WHEN 'income' THEN amount ELSE -amount END), 0) FROM transactions
@@ -282,10 +402,9 @@ export function createBudget(db, today) {
   /** Records the money as received, then moves the source to its next date. */
   function receiveIncome(id, input) {
     const source = find('income', id, 'income source');
-    run("INSERT INTO transactions (type, amount, date, note, account_id) VALUES ('income', ?, ?, ?, ?)", money(input.amount), pastDate(input.date, today()), source.name, accountId(input.account_id, 'everyday'));
-    const next = source.repeats === 'irregular' || !source.next_date ? null
-      : nextDate(source.next_date, source.repeats, source.pay_day ?? undefined);
-    run('UPDATE income SET next_date = ? WHERE id = ?', next, id);
+    run("INSERT INTO transactions (type, amount, date, note, account_id, income_id) VALUES ('income', ?, ?, ?, ?, ?)", money(input.amount), pastDate(input.date, today()), source.name, accountId(input.account_id, 'everyday'), id);
+    run('UPDATE income SET next_date = ?, waiting = 0 WHERE id = ?', source.next_date ? nextPayday(source, source.next_date) : null, id);
+    refreshPlan();
   }
 
   // ---------- Transactions ----------
@@ -303,7 +422,7 @@ export function createBudget(db, today) {
     if (old.type !== type && old.bill_due) throw wrong('type', 'A bill payment can’t become income. Delete it instead.');
     const bill = old.bill_id && one('SELECT * FROM bills WHERE id = ? AND due_date = ? AND paid = 0', old.bill_id, old.bill_due);
     if (bill && values[1] > amountDue(bill) - paidTowards(billState(), bill) + old.amount) throw wrong('amount', 'That’s more than what’s left to pay.');
-    run('UPDATE transactions SET type = ?, amount = ?, date = ?, note = ?, category_id = ?, account_id = ? WHERE id = ?', ...values, id);
+    run('UPDATE transactions SET type = ?, amount = ?, date = ?, note = ?, category_id = ?, account_id = ?, auto_on = NULL WHERE id = ?', ...values, id);
     settleBill(old.bill_id, old.bill_due, old.amount - values[1]);
   }
   function deleteTransaction(id) {
@@ -353,6 +472,7 @@ export function createBudget(db, today) {
       keepGoalIn(goal, kept);
       return;
     }
+    if (old.plan !== values[3]) keepMine(`g${id}`);
     run('UPDATE goals SET name = ?, target = ?, deadline = ?, plan = ? WHERE id = ?', ...values, id);
     keepGoalIn(id, kept);
   }
@@ -696,7 +816,7 @@ export function createBudget(db, today) {
 
   function erase() {
     for (const table of ['notes', 'transfers', 'transactions', 'goal_moves', 'goals', 'bills', 'income', 'categories', 'accounts']) db.exec(`DELETE FROM ${table}`);
-    run("UPDATE settings SET opening_cash = 0, sample = 0, onboarded = 0, cycle_type = 'monthly', cycle_day = 1, preferences = '{}', was = NULL");
+    run("UPDATE settings SET opening_cash = 0, sample = 0, onboarded = 0, cycle_type = 'monthly', cycle_day = 1, preferences = '{}', pay_days = NULL, was = NULL");
     for (const name of ['Food', 'Transport', 'Health', 'Fun', 'Other']) run('INSERT INTO categories (name) VALUES (?)', name);
   }
 
@@ -772,9 +892,9 @@ export function createBudget(db, today) {
   }
 
   const changes = {
-    saveSettings, saveCategory, deleteCategory, savePlans, saveIncome, deleteIncome, receiveIncome,
+    saveAutoplan, checkPay, saveSettings, saveCategory, deleteCategory, savePlans, saveIncome, deleteIncome, receiveIncome,
     saveTransaction, deleteTransaction, saveGoal, deleteGoal, moveGoalMoney, setAside, saveJar, dropInJar, takeBack, saveBill, deleteBill, payBill,
     saveAccount, deleteAccount, checkBalance, transfer, deleteTransfer, saveNote, deleteNote, setUp, erase, loadSample,
   };
-  return { getState: () => ({ state: getState() }), once, undo, ...Object.fromEntries(Object.entries(changes).map(([name, fn]) => [name, change(fn)])) };
+  return { collect, getState: () => ({ state: getState() }), once, undo, ...Object.fromEntries(Object.entries(changes).map(([name, fn]) => [name, change(fn)])) };
 }

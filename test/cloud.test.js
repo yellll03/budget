@@ -44,6 +44,24 @@ beforeEach(async () => {
 afterEach(async () => { await stop(); rmSync(folder, { recursive: true, force: true }); mock.restoreAll(); });
 
 describe('records in Firestore', () => {
+  it('saved before paydays existed still open, and pay that comes later is kept online', async () => {
+    await api('POST', '/api/income', { name: 'Salary', amount: 1750000, repeats: 'semimonthly', next_date: '2026-01-15' });
+    await api('POST', '/api/bills', { name: 'Rent', amount: 700000, due_date: '2026-02-01', repeats: 'monthly', kind: 'bill' });
+    await spend(5000);
+    const added = ['pay_days', 'early', 'auto', 'waiting', 'income_id', 'auto_on'];
+    for (const [name, { fields }] of google.documents) { // as the version before this one wrote them
+      for (const field of [...added, ...(name.includes('/income/') ? ['account_id'] : [])]) delete fields[field];
+      if (fields.save_number) fields.version = { integerValue: '8' };
+    }
+    await restart();
+    const old = await state();
+    assert.deepEqual([old.transactions.length, old.bills.length, old.income[0].next_date, old.income[0].auto], [1, 1, '2026-01-15', 0]);
+    await api('PUT', '/api/income/1', { name: 'Salary', amount: 1750000, repeats: 'semimonthly', pay_days: '15,30', auto: true });
+    today = '2026-01-30';
+    assert.equal((await state()).transactions.filter((t) => t.type === 'income').length, 2);
+    await restart();
+    assert.equal((await state()).transactions.filter((t) => t.type === 'income').length, 2);
+  });
   it('come back exactly the same after a restart, more than one page of them too', async () => {
     await api('POST', '/api/sample');
     await accounts.withBudget(1, (budget) => { for (let i = 0; i < 320; i++) budget.saveTransaction(null, { type: 'expense', amount: 100 + i, date: '2026-01-10', note: 'Kape ☕' }); });

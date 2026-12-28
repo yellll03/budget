@@ -1034,3 +1034,10 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .cards .card-top strong { font-size: var(--t3); white-space: normal; line-height: 1.25; } .cards .card-foot small { line-height: 1.3; }
 }
 @container page (min-width: 860px) { .wallet .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cards > li, .cards .card-face { max-width: none; } }
+
+/* The automatic budget and pay that was added by itself */
+.auto-bar { display: flex; align-items: center; gap: 12px; padding-block: 12px; } .auto-bar p { display: grid; } .auto-bar small { color: var(--muted); }
+.auto-split { display: grid; gap: 12px; } .auto-split details { border: 0; padding: 0; }
+.plain-shares li { display: flex; align-items: center; gap: 10px; padding: 6px 0; } .plain-shares i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.toast button { white-space: nowrap; }
+.pay-came { display: grid; gap: 12px; } .pay-came .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .pay-came .primary { grid-column: 1 / -1; } .pay-came .big { font-size: var(--t7); font-weight: 750; letter-spacing: -.02em; color: var(--good); }

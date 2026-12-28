@@ -15,7 +15,7 @@ export function doAction(app, action) {
   if (action.type === 'goal') return app.open('goal', { goal: app.state.goals.find((g) => g.id === action.id) });
   if (action.type === 'new-goal') return app.open('goal');
   if (action.type === 'bills') return app.open('bills');
-  if (action.type === 'lifestyle') return app.open('lifestyle');
+  if (action.type === 'lifestyle' || action.type === 'autoplan') return app.open(action.type);
   return app.go(action.to, action.tab);
 }
 

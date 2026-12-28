@@ -22,6 +22,7 @@ export function remindersFor(state) {
     if (days === 1) lines.push(`${bill.name} is due tomorrow`);
   }
   for (const source of state.income) if (source.next_date === state.today) lines.push(`${source.name} is expected today`);
+  for (const t of state.transactions) if (t.auto_on === state.today) lines.push(`${t.note} was added today`);
   return lines;
 }
 

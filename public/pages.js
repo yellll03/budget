@@ -3,12 +3,16 @@ import { html, useEffect, useState } from './react.js';
 import { Badge, Empty, Facts, Icon, Meter, Pockets, Section, ShareBar, Statement, Tabs, Tag } from './ui.js';
 import { dueIn, fullDate, longDate, money, shortDate } from './format.js';
 import { balanceUnknown, cycleEnded, nearLimit } from './checks.js';
-import { addDays, dayOfWeek, daysBetween } from './dates.js';
-import { amountDue, balanceDays, budgetMood, paidTowards, spendingPace } from './money.js';
+import { addDays, dayOfWeek, daysBetween, readDays } from './dates.js';
+import { amountDue, balanceDays, budgetMood, paidTowards, spendingPace, waitsForPay } from './money.js';
 import { Chat, ForYou, WhatICanUse } from './chat.js';
 import { NetSavings, Switch, accountName } from './accounts-page.js';
 import { GOAL_TYPES } from './choices.js';
 import { CURRENCY } from './account.js';
+import { payDaysText } from './choices.js';
+import { ANSWERS, mainIncome } from './autoplan.js';
+import { EAGER } from './autoplan-sheet.js';
+import { paysToCheck } from './notices.js';
 import { reminderStatus, turnOff, turnOn } from './reminders.js';
 import { JarLink, dropCoin } from './jar.js';
 
@@ -85,6 +89,8 @@ function Shortcuts({ app }) {
 function NextUp({ app }) {
   const { state, view } = app;
   const items = [
+    ...paysToCheck(state).map((entry) => ['income', `Your ${entry.note} came in`, `${money(entry.amount)} added ${entry.date === state.today ? 'today' : `on ${shortDate(entry.date)}`}`, 'Check', () => app.open('pay-came', { entry })]),
+    ...(mainIncome(state) && !state.settings.preferences.autoplan && !view.everyday_plan ? [['budget', 'Plan your next payday', 'Montra can split it for you', 'Start', () => app.open('autoplan')]] : []),
     ...(cycleEnded(state, view) ? [['calendar', 'Start a new budget cycle', `The last one ended on ${shortDate(view.cycle.end)}`, 'Start', () => app.open('cycle', { renew: true })]] : []),
     ...state.income.filter((s) => s.next_date && s.next_date <= state.today).map((s) => ['income', `Did you receive your ${s.name}?`, `Expected ${s.next_date === state.today ? 'today' : `on ${shortDate(s.next_date)}`}`, 'Record', () => app.open('receive', { source: s })]),
     ...view.accounts.filter((a) => a.due && a.counted).map((a) => ({ a, days: daysBetween(state.today, a.due) })).filter(({ days }) => days <= 7)
@@ -172,6 +178,17 @@ export function Home({ app }) {
 
 // ---------- Budget ----------
 
+/** The automatic budget in one line: what it does, or an offer to turn it on. */
+function AutoBar({ app }) {
+  const { autoplan } = app.state.settings.preferences;
+  const main = mainIncome(app.state);
+  if (!main) return null;
+  return html`<section class="auto-bar" aria-label="Automatic budget"><${Badge} icon="calendar" />
+    <p class="grow"><strong>${autoplan?.on ? `Automatic budget: ${EAGER[autoplan.eager][0]}` : 'Let Montra plan each payday'}</strong>
+      <small>${autoplan?.on ? `Saves ${Math.round(ANSWERS.eager[autoplan.eager] * 100)}% after bills. Refreshed every payday.` : 'Bills first, then savings, then money for your lifestyle.'}</small></p>
+    <button type="button" class=${autoplan?.on ? 'small' : 'small primary'} onClick=${() => app.open('autoplan')}>${autoplan?.on ? 'Change' : 'Plan It for Me'}</button></section>`;
+}
+
 /** The plan first, across the whole page: how the money is split between bills, spending and savings. Then the detail. */
 function Plan({ app }) {
   const { view } = app;
@@ -192,8 +209,9 @@ function Plan({ app }) {
       : html`<${Section} title=${`Where Your ${money(total)} Goes`} class="allocation" action=${known && view.unplanned === 0 && html`<span class="ready"><${Icon} name="check" size="18" />Fully planned</span>`}>
         <${ShareBar} parts=${parts.map(([, tone, plan]) => [tone, plan])} />
         <${Pockets} parts=${parts.map(([name, tone, plan, note, go]) => [name, tone, money(plan), note, go])} />
-        ${known && view.unplanned < 0 && html`<p class="hint">Your category budgets are ${money(-view.unplanned)} more than you can safely spend.</p>`}
-        ${known && view.unplanned > 0 && html`<p class="hint">${money(view.unplanned)} is not assigned to a category.</p>`}<//>`}
+        ${waitsForPay(app.state) ? html`<p class="hint">Your new budget starts with your next payday, on ${shortDate(app.state.settings.preferences.autoplan.from)}.</p>` : known && view.unplanned < 0 && html`<p class="hint">Your category budgets are ${money(-view.unplanned)} more than you can safely spend.</p>`}
+        ${!waitsForPay(app.state) && known && view.unplanned > 0 && html`<p class="hint">${money(view.unplanned)} is not assigned to a category.</p>`}<//>`}
+    <${AutoBar} app=${app} />
     <div class="budget-tab"><div>
       <${Section} title="Categories" action=${html`<button type="button" class="link" onClick=${() => app.open('category')}>Add Category</button>`}>
         ${planned.length > 0 && html`<ul class="envelopes">${planned.map((c) => html`<li key=${c.id}><button type="button" onClick=${edit(c)}>
@@ -300,7 +318,7 @@ function Income({ app }) {
   return html`<div class="budget-tab"><div>
     <${Section} title="Income Sources">${state.income.length ? html`<ul class="rows">${state.income.map((s) => html`<li class="row" key=${s.id}><${Badge} icon="income" />
       <button type="button" class="plain grow" onClick=${() => app.open('income', { source: s })}><strong>${s.name}</strong><b class="sr">Edit</b>
-        <small>${s.next_date ? `${everyName[s.repeats]}, next on ${shortDate(s.next_date)}` : everyName[s.repeats]}</small></button>
+        <small>${s.pay_days ? `Every ${payDaysText(s)}` : everyName[s.repeats]}${s.next_date ? `, next on ${shortDate(s.next_date)}` : ''}${s.auto ? '. Added automatically' : ''}</small></button>
       <span class="num">${money(s.amount)}</span><button type="button" class="small" aria-label=${`Record ${s.name}`} onClick=${() => app.open('receive', { source: s })}>Record</button></li>`)}</ul>`
     : html`<${Empty} title="Add your salary, allowance or any other source." action=${html`<button type="button" class="small" onClick=${() => app.open('income')}>Add Income Source</button>`} />`}<//>
     <${Section} title="Received">
@@ -393,7 +411,8 @@ export function Profile({ app }) {
   const { state, session } = app;
   const { settings } = state;
   const name = settings.display_name || session.username;
-  const cycles = { monthly: `Monthly, from day ${settings.cycle_day}`, semimonthly: 'Twice a month', weekly: 'Weekly', irregular: 'Irregular income', custom: 'Custom dates' };
+  const pair = readDays(settings.pay_days, 2);
+  const cycles = { monthly: `Monthly, from day ${readDays(settings.pay_days, 1)?.[0] ?? settings.cycle_day}`, semimonthly: pair ? `Twice a month, from ${pair.map((d) => (d === 31 ? 'the last day' : d)).join(' and ')}` : 'Twice a month', weekly: 'Weekly', irregular: 'Irregular income', custom: 'Custom dates' };
   const setting = (icon, label, value, onClick, tone = '') => html`<li><button type="button" class=${`row ${tone}`} onClick=${onClick}><${Badge} icon=${icon} />
     <span class="grow"><strong>${label}</strong><small>${value}</small></span><${Icon} name="next" size="16" /></button></li>`;
   return html`<div class="page-width"><div class="who">

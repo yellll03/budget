@@ -1,9 +1,12 @@
 // What the bell shows: the things that need the person now, worked out from their records. Nothing is stored.
 import { cycleEnded } from './checks.js';
-import { daysBetween } from './dates.js';
+import { addDays, daysBetween } from './dates.js';
 import { dueIn, money, shortDate } from './format.js';
 
 const SOON = 3; // days ahead
+
+/** Pay added by itself in the last week and not looked at yet. Older pay is taken as right. */
+export const paysToCheck = (state) => state.transactions.filter((t) => t.auto_on && t.auto_on >= addDays(state.today, -7));
 
 /**
  * Most urgent first. `key` changes when something becomes more urgent, so it counts as new again.
@@ -21,6 +24,9 @@ export function noticesFor(state, view) {
   for (const card of view.accounts.filter((a) => a.due && a.counted)) {
     const days = daysBetween(state.today, card.due);
     if (days <= SOON) add(days, `card-${card.id}-${card.due}-${stage(days)}`, { owed: card.owed, icon: 'card', title: card.name, text: `${money(card.owed)}, ${lower(dueIn(days, card.due))}`, tone: 'soon', label: 'Pay', open: ['transfer', { to: card.id }] });
+  }
+  for (const entry of paysToCheck(state)) {
+    add(0, `pay-${entry.id}`, { icon: 'income', title: `Your ${entry.note} came in`, text: `${money(entry.amount)} added ${entry.date === state.today ? 'today' : `on ${shortDate(entry.date)}`}`, label: 'Check', open: ['pay-came', { entry }] });
   }
   for (const source of state.income.filter((s) => s.next_date && s.next_date <= state.today)) {
     add(0, `income-${source.id}-${source.next_date}`, { icon: 'income', title: `Did you receive your ${source.name}?`, text: `Expected ${source.next_date === state.today ? 'today' : `on ${shortDate(source.next_date)}`}`, label: 'Record', open: ['receive', { source }] });
