@@ -356,7 +356,11 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .goal-top .icon-button { border: 0; margin-right: -12px; color: var(--muted); background: none; }
 .goal-figure { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--muted); margin-bottom: 8px; }
 .goal-figure strong { color: var(--ink); font-size: var(--t6); font-weight: 700; letter-spacing: -.015em; }
-.goal-figure > span { font-weight: 600; color: var(--ink); }
+.goal-list .buttons { gap: 4px; }
+.goal-list .quiet-link { border-color: transparent; background: none; color: var(--muted); font-weight: 500; }
+.goal-list .quiet-link:hover { color: var(--ink); background: var(--gold-soft); }
+.set-aside { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 12px 16px 16px; }
+.set-aside h3 { font-size: var(--t5); } .set-aside p { color: var(--muted); font-size: var(--t3); }
 .goal-list .meter { height: 10px; border-radius: 5px; }
 .goal-plan { font-size: var(--t3); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .goal-plan .link { min-height: 28px; padding: 2px 0; }
@@ -557,6 +561,27 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
 @keyframes slide-in { from { transform: translateX(24px); } }
 @keyframes slide-up { from { transform: translateY(24px); } }
 
+/* Notifications */
+.notices { display: grid; gap: 24px; }
+.notices h3 { font-size: var(--t3); font-weight: 600; color: var(--muted); margin: 0 0 4px; }
+.owed { background: var(--gold-soft); border-radius: 16px; padding: 16px 20px; }
+.owed strong { display: block; font-size: var(--t7); font-weight: 750; letter-spacing: -.02em; line-height: 1.25; }
+.owed .enough, .owed .not-enough { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--t3); font-weight: 600; color: var(--good); } .owed .not-enough { color: var(--error); }
+.late-row .badge { background: var(--danger-soft); color: var(--error); }
+.new-dot { display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--error); vertical-align: middle; }
+.caught-up { display: grid; justify-items: center; gap: 4px; padding: 32px 16px; text-align: center; } .caught-up strong { font-size: var(--t5); margin-top: 8px; } .caught-up p { color: var(--muted); max-width: 300px; }
+.on-device { border-top: 1px solid var(--line); padding-top: 8px; } .on-device:empty { display: none; }
+
+/* Clearing records */
+.erase { display: grid; gap: 16px; }
+.goes-stays { display: grid; gap: 8px; }
+.goes-stays > div { border-radius: 12px; padding: 12px 16px; background: var(--page); } .goes-stays > .gone { background: var(--danger-soft); }
+.goes-stays dt { display: flex; align-items: center; gap: 8px; font-weight: 650; } .gone dt { color: var(--error); } .stays dt { color: var(--good); }
+.goes-stays dd { padding-left: 26px; margin-top: 4px; font-size: var(--t3); }
+.goes-stays ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; margin-bottom: 4px; }
+.erase form > .buttons { position: static; } .erase form > .buttons > button { flex: 1 1 170px; min-height: 48px; }
+.erase .hint { text-align: center; }
+
 /* In a tall form the main button stays in view while the fields scroll under it */
 .sheet { overflow-y: auto; }
 .sheet form > .buttons { position: sticky; bottom: 0; z-index: 1; background: var(--white); margin-inline: -8px; padding: 10px 8px 12px; margin-bottom: -12px; }
@@ -664,7 +689,16 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
 .settings button.row:hover strong { text-decoration: none; }
 .settings button.row > .icon { color: var(--muted); }
 .settings .switch { margin-right: -8px; }
-.settings .leaves .badge { background: var(--track); color: var(--muted); }
+.settings .signed-in { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding-block: 12px; }
+.signed-in p { min-width: 0; overflow-wrap: anywhere; color: var(--muted); } 
+.sign-out { flex: none; }
+.sign-out:hover { background: var(--gold-soft); border-color: var(--gold-deep); }
+.settings .needs small { color: var(--amber-ink); font-weight: 600; }
+.who { display: flex; align-items: center; gap: 12px 16px; margin: 4px 0 20px; }
+.who i { width: 64px; height: 64px; border-radius: 50%; background: var(--brand); color: var(--white); display: grid; place-items: center; flex: none; font-style: normal; font-size: var(--t6); font-weight: 700; }
+.who button { flex: none; position: relative; } .who button b { font-weight: inherit; }
+@container page (max-width: 480px) { .who button b { position: absolute; right: 0; clip-path: inset(50%); } }
+.who div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .who h2 { font-size: var(--t7); font-weight: 750; letter-spacing: -.02em; line-height: 1.2; } .who p { color: var(--muted); }
 .settings .deletes strong { color: var(--error); }
 .settings .deletes .badge { background: var(--danger-soft); color: var(--error); }
 .settings button.deletes:hover { background: var(--danger-soft); }
@@ -825,6 +859,11 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 @container page (min-width: 800px) {
   .budget-tab { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); }
   .frame .split.even, .settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Account sits over This Device beside Budget, so both columns end together */
+  .settings { grid-template-areas: 'account budget' 'device budget' 'data data' 'out out'; }
+  .settings > :nth-child(2) { display: flex; flex-direction: column; } .settings > :nth-child(2) ul { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+  .your-data ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 64px; }
+  .settings > :nth-child(1) { grid-area: account; } .settings > :nth-child(2) { grid-area: budget; } .settings > :nth-child(3) { grid-area: device; } .settings > :nth-child(4) { grid-area: data; } .settings > .signed-in { grid-area: out; }
   .first { grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr); }
   .first .start ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .first .start li button { height: 100%; min-height: 96px; border: 1px solid var(--line) !important; border-radius: 16px; padding: 16px; }
@@ -833,7 +872,7 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .split:not(:has(> aside)) { grid-template-columns: minmax(0, 1fr); }
   .cats { gap: 11px; }
   .goal-list { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
-  .activity .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 0 32px; }
+  .activity .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
   .activity .rows > li { border: 0; }
   .calendar-page { grid-template-columns: minmax(0, 1fr) minmax(250px, 320px); min-height: calc(100dvh - 72px - 2 * var(--gutter)); }
   .month { display: flex; flex-direction: column; padding: 12px 18px 14px; }

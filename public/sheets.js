@@ -1,11 +1,11 @@
 // Every form that opens over a page: adding, editing and paying.
 import { html, useEffect, useState } from './react.js';
-import { Badge, Facts, Form, Guard, Icon, ShareBar, Sheet, Statement, openSheet } from './ui.js';
+import { Badge, Facts, Form, GoesStays, Guard, Icon, ShareBar, Sheet, Statement, openSheet } from './ui.js';
 import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
-import { noticesFor } from './notices.js';
-import { reminderStatus } from './reminders.js';
+import { noticeGroups, noticesFor } from './notices.js';
+import { Reminders } from './pages.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, overview, paidTowards, purchase } from './money.js';
@@ -292,11 +292,19 @@ const Plans = ({ app, action }) => html`
   <${Form} fields=${[]} submit="Apply Changes" secondary=${html`<button type="button" class="link" onClick=${app.close}>Keep Current Plans</button>`}
     onSubmit=${() => app.act('Plans updated', 'PUT', 'plans', { categories: action.categories.map(({ id, plan }) => ({ id, plan })), goals: action.goals.map(({ id, plan }) => ({ id, plan })) })} />`;
 
-const count = (list, word) => `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
-const Erase = ({ app }) => html`
-  <p>${app.state.settings.sample ? 'This clears the sample month so you can enter your own numbers.' : `This removes ${[count(app.state.transactions, 'transaction'), count(app.state.bills, 'bill'), count(app.state.goals, 'goal'), count(app.state.accounts, 'account'), count(app.state.notes, 'note')].filter((x) => !x.startsWith('0 ')).map((x) => `${x}, `).join('')}your income sources and your budgets. Your account stays. You can undo this right after.`}</p>
-  <${Form} danger fields=${[]} submit=${app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'} secondary=${html`<button type="button" class="link" onClick=${app.close}>${app.state.settings.sample ? 'Keep Sample Data' : 'Keep My Records'}</button>`}
-    onSubmit=${() => app.act('Records cleared', 'POST', 'erase')} />`;
+/** Says what goes and what stays before anything is removed. The person's own records also need a typed word. */
+function Erase({ app }) {
+  const { state } = app;
+  const sample = state.settings.sample === 1;
+  return html`<div class="erase" onInput=${(event) => event.stopPropagation()}>
+    <p>${sample ? 'The example numbers go away, and you set up Montra with your own.' : 'You will start again from an empty Montra.'}</p>
+    <${GoesStays} state=${state} stays="Your account, name and sign-in" />
+    <${Form} danger submit=${sample ? 'Clear Sample Data' : 'Delete All Records'}
+      fields=${sample ? [] : [{ name: 'word', label: 'Type DELETE to confirm', required: true, missing: 'Type the word DELETE.', max: 10, check: (v) => (String(v).trim().toUpperCase() === 'DELETE' ? '' : 'Type the word DELETE.') }]}
+      secondary=${html`<button type="button" onClick=${app.close}>${sample ? 'Keep Sample' : 'Keep Records'}</button>`}
+      onSubmit=${() => app.act(sample ? 'Sample data cleared' : 'All records deleted', 'POST', 'erase')} />
+    <p class="hint">You can undo this for 30 seconds after.</p></div>`;
+}
 
 const Note = ({ app, note = {} }) => html`<${Form} initial=${{ color: 'gold', ...note }} submit=${note.id ? 'Save Changes' : 'Save Note'}
   fields=${[
@@ -352,14 +360,21 @@ function Afford({ app }) {
     ${amount > 0 && html`<div class="buttons"><button class="primary">Add as Expense</button></div>`}</form>`;
 }
 
-/** The bell's list. Each one has the button that deals with it. */
-function Notices({ app }) {
-  const list = noticesFor(app.state, app.view);
+/** The bell's list: what is owed soon and whether the balance covers it, then each thing with the button that deals with it. */
+function Notices({ app, fresh = [] }) {
+  const { view } = app;
+  const list = noticesFor(app.state, view);
+  const owed = list.reduce((n, x) => n + (x.owed ?? 0), 0);
+  const next = view.due.find((d) => d.days >= 0);
   const run = (n) => { if (n.open) app.open(...n.open); else { app.close(); app.go(...n.go); } };
-  return html`${list.length ? html`<ul class="rows">${list.map((n) => html`<li class="row" key=${n.key}><${Badge} name=${n.title} icon=${n.icon} />
-      <span class="grow"><strong>${n.title}</strong><small class=${n.tone ?? ''}>${n.text}</small></span><button type="button" class="small" aria-label=${`${n.label}: ${n.title}`} onClick=${() => run(n)}>${n.label}</button></li>`)}</ul>`
-    : html`<p>You are all caught up. Bills due soon, paydays and budgets you go over will show here.</p>`}
-    ${reminderStatus(app.session) === 'off' && html`<p class="hint">Want these on your device too? <button type="button" class="link" onClick=${() => { app.close(); app.go('profile'); }}>Turn on reminders</button></p>`}`;
+  return html`<div class="notices">
+    ${owed > 0 && html`<div class="owed"><p>To pay by ${shortDate(addDays(app.state.today, 3))}</p><strong class="num">${money(owed)}</strong>
+      <p class=${view.cash >= owed ? 'enough' : 'not-enough'}><${Icon} name=${view.cash >= owed ? 'check' : 'alert'} size="16" />${view.cash >= owed ? `Your ${money(view.cash)} balance covers it` : `${money(owed - Math.max(0, view.cash))} more than your balance`}</p></div>`}
+    ${noticeGroups(list).map(([title, items]) => html`<section key=${title}><h3>${title}</h3><ul class="rows">${items.map((n) => html`<li class=${`row ${n.tone ?? ''}-row`} key=${n.key}><${Badge} name=${n.title} icon=${n.icon} />
+      <span class="grow"><strong>${n.title}${fresh.includes(n.key) && html`<i class="new-dot" role="img" aria-label="New" />`}</strong><small class=${n.tone ?? ''}>${n.text}</small></span><button type="button" class="small" aria-label=${`${n.label}: ${n.title}`} onClick=${() => run(n)}>${n.label}</button></li>`)}</ul></section>`)}
+    ${!list.length && html`<div class="caught-up"><${Badge} icon="check" /><strong>You’re all caught up</strong>
+      <p>${next ? `Next is ${next.bill.name}, ${money(next.left)}, ${dueIn(next.days, next.due).replace(/^D/, 'd')}.` : 'Bills due soon, paydays and budgets you go over will show here.'}</p></div>`}
+    <ul class="rows on-device"><${Reminders} app=${app} /></ul></div>`;
 }
 
 const SHEETS = {
@@ -383,7 +398,7 @@ const SHEETS = {
   'set-aside': [(p) => (p.income ? 'Split Your Money' : 'Set Aside Savings'), SetAside],
   cycle: [() => 'Budget Cycle', Cycle], lifestyle: [() => 'Lifestyle Preferences', Lifestyle], cash: [() => 'Update Balance', Cash],
   confirm: [(p) => p.title, (props) => html`<${Confirm} ...${props} />`],
-  plans: [() => 'Review Changes', Plans], erase: [(p, app) => (app.state.settings.sample ? 'Clear Sample Data' : 'Delete All Records'), Erase],
+  plans: [() => 'Review Changes', Plans], erase: [(p, app) => (app.state.settings.sample ? 'Clear sample data?' : 'Delete all your records?'), Erase],
 };
 
 /** Asks before something that is hard to take back. run does it; an error it throws is shown here. */
@@ -394,5 +409,5 @@ export function OpenSheet({ app }) {
   if (!app.sheet) return null;
   const [name, props = {}] = app.sheet;
   const [title, Content] = SHEETS[name];
-  return html`<${Sheet} key=${name} small=${name === 'confirm'} title=${title(props, app)} onClose=${app.close}><${Guard}><${Content} app=${app} ...${props} /><//><//>`;
+  return html`<${Sheet} key=${name} small=${name === 'confirm' || name === 'erase'} title=${title(props, app)} onClose=${app.close}><${Guard}><${Content} app=${app} ...${props} /><//><//>`;
 }

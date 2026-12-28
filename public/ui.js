@@ -80,6 +80,15 @@ export const Section = ({ title, action, children, class: name = '' }) => html`
     ${children}
   </section>`;
 
+const count = (list, word) => `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
+/** What a deletion takes, counted from the records, and what it leaves alone. */
+export function GoesStays({ state, also, stays }) {
+  const goes = [also, count(state.transactions, 'transaction'), count(state.bills, 'bill'), count(state.goals, 'goal'), count(state.accounts, 'account'), count(state.income, 'income source'), count(state.notes, 'note')].filter((x) => x && !x.startsWith('0 '));
+  return html`<dl class="goes-stays">
+    <div class="gone"><dt><${Icon} name="trash" size="18" />Will be deleted</dt><dd>${goes.length > 0 && html`<ul>${goes.map((x) => html`<li key=${x}>${x}</li>`)}</ul>`}<p>${goes.length ? 'Your budgets and savings history go too.' : 'Your budgets.'}</p></dd></div>
+    ${stays && html`<div class="stays"><dt><${Icon} name="check" size="18" />Will stay</dt><dd><p>${stays}</p></dd></div>`}</dl>`;
+}
+
 /** The top of a page: one figure that answers why the page was opened, and a glass card with what is behind it. */
 export const Top = ({ label, figure, tag, line, children }) => html`<section class="top" aria-label=${label}>
   <div class="top-text"><h2>${label}</h2><p class="hero-figure num" aria-live="polite">${figure}</p>

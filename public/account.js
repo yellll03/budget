@@ -1,6 +1,6 @@
 // Signing in, creating an account, first-time setup and account changes.
 import { html, useEffect, useRef, useState } from './react.js';
-import { Form, Icon, Sheet, Statement, api } from './ui.js';
+import { Form, GoesStays, Icon, Sheet, Statement, api } from './ui.js';
 import { mustBeFuture } from './checks.js';
 import { EXAMPLE } from './pages.js';
 import { overview } from './money.js';
@@ -287,7 +287,7 @@ export function Welcome({ app }) {
       ${step > 0 && html`<button type="button" class="link back" onClick=${() => setStep(step - 1)}>Back</button>`}</main></div></div>`;
 }
 const hasRecords = (state) => [state.transactions, state.bills, state.income, state.goals, state.accounts].some((list) => list.length) || state.settings.opening_cash !== 0;
-const CURRENCY = [['PHP', 'Philippine peso (₱)'], ['USD', 'US dollar ($)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['JPY', 'Japanese yen (¥)'], ['SGD', 'Singapore dollar ($)'], ['AUD', 'Australian dollar ($)'], ['CAD', 'Canadian dollar ($)']];
+export const CURRENCY = [['PHP', 'Philippine peso (₱)'], ['USD', 'US dollar ($)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['JPY', 'Japanese yen (¥)'], ['SGD', 'Singapore dollar ($)'], ['AUD', 'Australian dollar ($)'], ['CAD', 'Canadian dollar ($)']];
 
 // ---------- Account changes, opened from Profile ----------
 
@@ -327,9 +327,16 @@ export function AccountSheet({ app, name, close }) {
         confirm('new_password')],
       onSubmit: async ({ confirm: again, ...v }) => { await api('PUT', 'account/password', v); await done('Password changed. Other devices were signed out.'); },
     }],
-    delete: ['Delete Account', { submit: 'Delete Account', danger: true, busy: 'Deleting…', secondary: html`<button type="button" class="link" onClick=${close}>Keep My Account</button>`, fields: [current('Password')], children: html`<p>This permanently removes your account and all your records. It can’t be undone.</p>`, onSubmit: async (v) => { await api('DELETE', 'account', v); close(); await app.refreshSession(); } }],
+    delete: ['Delete your account?', { submit: 'Delete Account', danger: true, busy: 'Deleting…', secondary: html`<button type="button" onClick=${close}>Keep Account</button>`, fields: [current('Password')], onSubmit: async (v) => { await api('DELETE', 'account', v); close(); await app.refreshSession(); } }],
   };
   const [title, props] = forms[name];
+  if (name === 'delete') {
+    return html`<${Sheet} small title=${title} onClose=${close}><div class="erase" onInput=${(event) => event.stopPropagation()}>
+      <p><strong>This can’t be undone.</strong> You won’t be able to sign in as ${session.username} again.</p>
+      <${GoesStays} state=${state} also="Your sign-in" />
+      <${Form} ...${props} />
+      <p class="hint">${session.google ? 'Never set a password? Sign out, then use Forgot Password on the sign-in page to make one.' : `Only want a fresh start? Use ${state.settings.sample ? 'Clear sample data' : 'Delete records'} and keep your account.`}</p></div><//>`;
+  }
   return html`<${Sheet} title=${title} onClose=${close}><${Form} ...${props} />
-    ${session.google && ['email', 'password', 'delete'].includes(name) && html`<p class="hint">Never set a password? Sign out, then use Forgot Password on the sign-in page to make one.</p>`}<//>`;
+    ${session.google && ['email', 'password'].includes(name) && html`<p class="hint">Never set a password? Sign out, then use Forgot Password on the sign-in page to make one.</p>`}<//>`;
 }

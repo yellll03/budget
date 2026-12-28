@@ -7,7 +7,7 @@ const SOON = 3; // days ahead
 
 /**
  * Most urgent first. `key` changes when something becomes more urgent, so it counts as new again.
- * `open` is the sheet that deals with it, or `go` the page.
+ * `open` is the sheet that deals with it, or `go` the page. `owed` is what a bill or card still asks for.
  */
 export function noticesFor(state, view) {
   const list = [];
@@ -16,11 +16,11 @@ export function noticesFor(state, view) {
   const lower = (text) => text.replace(/^D/, 'd');
 
   for (const { bill, due, left, days } of view.due.filter((d) => d.current && d.days <= SOON)) {
-    add(days, `bill-${bill.id}-${due}-${stage(days)}`, { title: bill.name, text: `${money(left)}, ${lower(dueIn(days, due))}`, tone: days < 0 ? 'late' : 'soon', label: 'Pay', open: ['pay', { bill }] });
+    add(days, `bill-${bill.id}-${due}-${stage(days)}`, { owed: left, title: bill.name, text: `${money(left)}, ${lower(dueIn(days, due))}`, tone: days < 0 ? 'late' : 'soon', label: 'Pay', open: ['pay', { bill }] });
   }
   for (const card of view.accounts.filter((a) => a.due && a.counted)) {
     const days = daysBetween(state.today, card.due);
-    if (days <= SOON) add(days, `card-${card.id}-${card.due}-${stage(days)}`, { icon: 'card', title: card.name, text: `${money(card.owed)}, ${lower(dueIn(days, card.due))}`, tone: 'soon', label: 'Pay', open: ['transfer', { to: card.id }] });
+    if (days <= SOON) add(days, `card-${card.id}-${card.due}-${stage(days)}`, { owed: card.owed, icon: 'card', title: card.name, text: `${money(card.owed)}, ${lower(dueIn(days, card.due))}`, tone: 'soon', label: 'Pay', open: ['transfer', { to: card.id }] });
   }
   for (const source of state.income.filter((s) => s.next_date && s.next_date <= state.today)) {
     add(0, `income-${source.id}-${source.next_date}`, { icon: 'income', title: `Did you receive your ${source.name}?`, text: `Expected ${source.next_date === state.today ? 'today' : `on ${shortDate(source.next_date)}`}`, label: 'Record', open: ['receive', { source }] });
@@ -35,6 +35,12 @@ export function noticesFor(state, view) {
     add(2, `over-${category.id}-${view.cycle.start}`, { title: category.name, text: `${money(-category.left)} over its budget`, tone: 'late', label: 'View', go: ['budget', 'plan'] });
   }
   return list.sort((a, b) => a.rank - b.rank);
+}
+
+/** The list under its headings: what can't wait, what is coming, and budgets that were passed. */
+export function noticeGroups(list) {
+  const group = (n) => (n.key.startsWith('over-') ? 'Over Budget' : n.rank <= 0 || n.key.startsWith('cycle-') ? 'Do Now' : 'Coming Up');
+  return ['Do Now', 'Coming Up', 'Over Budget'].map((title) => [title, list.filter((n) => group(n) === title)]).filter(([, items]) => items.length);
 }
 
 // Which ones this person has already looked at, kept in this browser only.

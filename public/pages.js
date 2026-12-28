@@ -8,6 +8,7 @@ import { amountDue, balanceDays, budgetMood, paidTowards, spendingPace } from '.
 import { Chat, ForYou, WhatICanUse } from './chat.js';
 import { NetSavings, Switch, accountName } from './accounts-page.js';
 import { GOAL_TYPES } from './choices.js';
+import { CURRENCY } from './account.js';
 import { reminderStatus, turnOff, turnOn } from './reminders.js';
 import { JarLink, dropCoin } from './jar.js';
 import { BalanceChart } from './balance.js';
@@ -383,39 +384,38 @@ const monthsLate = (g) => { const at = (date) => Number(date.slice(0, 4)) * 12 +
 
 function GoalCard({ app, g }) {
   const goal = app.state.goals.find((x) => x.id === g.id);
-  const percent = Math.min(100, Math.floor((g.saved / g.target) * 100));
   const kept = accountName(app.state, g.account_id);
   const late = g.late ? monthsLate(g) : 0;
   return html`<article>
     <div class="goal-top"><${Badge} name=${g.name} /><div class="grow"><h2>${g.name}</h2>${kept && html`<small>In ${kept}</small>`}</div>
       <button type="button" class="icon-button" aria-label=${`Edit ${g.name}`} onClick=${() => app.open('goal', { goal })}><${Icon} name="edit" size="18" /></button></div>
-    <div><div class="goal-figure"><p><strong class="num">${money(g.saved)}</strong> of ${money(g.target)}</p><span class="num">${percent}%</span></div>
+    <div><div class="goal-figure"><p><strong class="num">${money(g.saved)}</strong> of ${money(g.target)}</p></div>
     <${Meter} value=${g.saved} max=${g.target} label=${g.name} /></div>
     ${g.left === 0 ? html`<p class="reached"><${Icon} name="check" size="18" />Goal reached</p>` : html`<p class="goal-plan">${g.plan
       ? html`<span>${money(g.plan)} a month, done ${shortDate(g.finish, true)}</span>${g.deadline && (late ? html`<strong class="soon">${late} ${late === 1 ? 'month' : 'months'} late</strong>` : html`<strong class="in">On time</strong>`)}`
       : html`<span>${g.suggested ? `Save ${money(g.suggested)} a month to reach it by ${shortDate(g.deadline, true)}.` : 'No monthly contribution yet.'} <button type="button" class="link" onClick=${() => app.open('goal', { goal })}>Set Contribution</button></span>`}</p>`}
-    <div class="buttons">${g.left > 0 && html`<button type="button" class="small primary" onClick=${() => app.open('move', { goal: g, direction: 'in' })}>Add Money</button>`}
-      ${g.saved > 0 && html`<button type="button" class="small" onClick=${() => app.open('move', { goal: g, direction: 'out' })}>Withdraw</button>`}</div>
+    <div class="buttons">${g.left > 0 && html`<button type="button" class="small" onClick=${() => app.open('move', { goal: g, direction: 'in' })}>Add Money</button>`}
+      ${g.saved > 0 && html`<button type="button" class="small quiet-link" onClick=${() => app.open('move', { goal: g, direction: 'out' })}>Withdraw</button>`}</div>
   </article>`;
 }
 
 export function Goals({ app }) {
   const { view } = app;
-  const moves = app.state.moves.filter((m) => m.goal_id !== view.jar?.id).slice(0, 6);
+  const moves = app.state.moves.filter((m) => m.goal_id !== view.jar?.id).slice(0, 4);
   const nameOf = (m) => app.state.goals.find((g) => g.id === m.goal_id)?.name ?? 'Goal';
   const target = view.goals.reduce((t, g) => t + g.target, 0);
   const saved = view.goals.reduce((t, g) => t + g.saved, 0);
   const next = view.goals.find((g) => g.still_to_save > 0);
   return html`<div class="goals-page">
     <${Top} label="Total saved" figure=${money(saved)} line=${target > 0 && `${Math.min(100, Math.floor((saved / target) * 100))}% of ${money(target)} across ${view.goals.length} ${view.goals.length === 1 ? 'goal' : 'goals'}`}>
-      ${target > 0 && (view.savings_plan > 0 ? html`<div class="goes-head"><h3>${view.to_save > 0 ? 'To set aside this cycle' : 'This cycle’s savings are set aside'}</h3>${next && html`<button type="button" class="small primary" onClick=${() => (view.goals.filter((g) => g.still_to_save > 0).length > 1 ? app.open('set-aside') : app.open('move', { goal: next, direction: 'in' }))}>Set Aside</button>`}</div>
-          <div class="goes-meter"><${Meter} value=${view.savings_plan - view.to_save} max=${view.savings_plan} label="Set aside this cycle" /></div>
-          <${Pockets} parts=${[['Planned', null, money(view.savings_plan)], ['Set aside', 'gold', money(view.savings_plan - view.to_save)], ['Still to save', null, money(view.to_save)]]} />`
+      ${target > 0 && (view.savings_plan > 0 ? html`<div class="set-aside"><div><h3>${view.to_save > 0 ? html`<span class="num">${money(view.to_save)}</span> to set aside` : 'All set aside'}</h3>
+            <p>${view.to_save > 0 && view.to_save < view.savings_plan ? `${money(view.savings_plan - view.to_save)} of ${money(view.savings_plan)} done, until ${shortDate(view.until)}` : view.to_save > 0 ? `This cycle, until ${shortDate(view.until)}` : `${money(view.savings_plan)} saved this cycle`}</p></div>
+          ${next && html`<button type="button" class="primary" onClick=${() => (view.goals.filter((g) => g.still_to_save > 0).length > 1 ? app.open('set-aside') : app.open('move', { goal: next, direction: 'in' }))}>Set Aside</button>`}</div>`
         : html`<div class="goes-text"><h3>Save a little every cycle</h3><p>Set a monthly contribution on a goal, and Montra keeps that money apart before you spend.</p></div>`)}<//>
     ${view.goals.length ? html`<div class="goal-list">${view.goals.map((g) => html`<${GoalCard} key=${g.id} app=${app} g=${g} />`)}</div>`
       : html`<div class="starters"><h2>What are you saving for?</h2><p>Pick one to start. You can name it anything you like.</p>
         <ul>${GOAL_TYPES.slice(0, 8).map((type) => html`<li key=${type}><button type="button" onClick=${() => app.open('goal', { goal: { picked: type } })}><${Badge} name=${type} icon=${GOAL_ICONS[type]} />${type}</button></li>`)}</ul></div>`}
-    <${JarLink} app=${app} />
+    ${view.jar && html`<${JarLink} app=${app} />`}
     ${moves.length > 0 && html`<${Section} title="Savings Activity" class="activity"><ul class="rows">${moves.map((m) => html`<li class="row" key=${m.id}><${Badge} name=${nameOf(m)} /><span class="grow"><strong>${nameOf(m)}</strong><small>${m.amount > 0 ? 'Added' : 'Withdrawn'}, ${fullDate(m.date)}</small></span><span class=${`num ${m.amount > 0 ? 'in' : ''}`}>${m.amount > 0 ? '+' : '−'}${money(Math.abs(m.amount))}</span></li>`)}</ul><//>`}</div>`;
 }
 
@@ -426,7 +426,7 @@ export const Assistant = ({ app }) => html`<div class="assistant-page"><${Chat} 
 // ---------- Profile ----------
 
 /** One switch for this browser. Not shown when the server can't send reminders. */
-function Reminders({ app }) {
+export function Reminders({ app }) {
   const [status, setStatus] = useState(() => reminderStatus(app.session));
   const [busy, setBusy] = useState(false);
   if (status === 'hidden') return null;
@@ -443,35 +443,40 @@ function Reminders({ app }) {
     ${['on', 'off'].includes(status) && html`<${Switch} on=${status === 'on'} label="Reminders" disabled=${busy} onChange=${flip} />`}</li>`;
 }
 
-/** Four cards, two by two, with deleting last. A row that opens something is one big button; a row that is on or off has a switch. */
+/** Who is signed in, then the settings, with deleting and signing out last. A row that opens something is one big button; a row that is on or off has a switch. */
 export function Profile({ app }) {
   const { state, session } = app;
   const { settings } = state;
+  const name = settings.display_name || session.username;
   const cycles = { monthly: `Monthly, from day ${settings.cycle_day}`, semimonthly: 'Twice a month', weekly: 'Weekly', irregular: 'Irregular income', custom: 'Custom dates' };
   const setting = (icon, label, value, onClick, tone = '') => html`<li><button type="button" class=${`row ${tone}`} onClick=${onClick}><${Badge} icon=${icon} />
-    <span class="grow"><strong>${label}</strong>${value && html`<small>${value}</small>`}</span>${!tone && html`<${Icon} name="next" size="16" />`}</button></li>`;
-  return html`<div class="page-width"><div class="settings">
+    <span class="grow"><strong>${label}</strong><small>${value}</small></span><${Icon} name="next" size="16" /></button></li>`;
+  return html`<div class="page-width"><div class="who">
+      <i aria-hidden="true">${[...name][0].toUpperCase()}</i>
+      <div><h2>${name}</h2><p>Signed in as ${session.username}</p></div>
+      <button type="button" class="with-icon" onClick=${() => app.account('name')}><${Icon} name="edit" size="18" /><span>Edit<b> Name</b></span></button></div>
+    <div class="settings">
     <${Section} title="Account"><ul>
-      ${setting('user', 'Display name', settings.display_name || session.username, () => app.account('name'))}
-      ${setting('mail', 'Email address', session.email || 'Not added yet', () => app.account('email'))}
-      ${setting('lock', 'Password', 'Change your password', () => app.account('password'))}
-      ${setting('leave', 'Sign out', '', app.signOut, 'leaves')}
+      ${setting('mail', 'Email address', session.email || 'Add one so you can reset your password', () => app.account('email'), session.email ? '' : 'needs')}
+      ${setting('lock', 'Password', 'Changing it signs out your other devices', () => app.account('password'))}
     </ul><//>
     <${Section} title="Budget"><ul>
       ${setting('calendar', 'Budget cycle', cycles[settings.cycle_type], () => app.open('cycle'))}
-      ${setting('coin', 'Currency', settings.currency, () => app.account('currency'))}
+      ${setting('income', 'Income', state.income.length ? `${state.income.length} ${state.income.length === 1 ? 'source' : 'sources'}` : 'Add when you get paid', () => app.go('budget', 'income'))}
+      ${setting('coin', 'Currency', CURRENCY.find(([code]) => code === settings.currency)?.[1] ?? settings.currency, () => app.account('currency'))}
       ${app.view.accounts.length ? setting('accounts', 'Accounts', `${app.view.accounts.length} added, ${money(app.view.cash)} to use`, () => app.go('accounts'))
         : setting('cash', 'Current balance', money(app.view.cash), () => app.open('cash'))}
-      ${setting('food', 'Lifestyle', settings.preferences.meals || settings.preferences.commute_name || 'Meals and commute', () => app.open('lifestyle'))}
+      ${setting('food', 'Lifestyle', settings.preferences.meals || settings.preferences.commute_name || 'Your meals and commute, for better suggestions', () => app.open('lifestyle'))}
     </ul><//>
     <${Section} title="This Device"><ul>
       <li class="row"><${Badge} icon="cover" /><span class="grow"><strong>Hide amounts</strong><small>Covers figures on every page</small></span>
         <${Switch} on=${app.covered} label="Hide amounts" onChange=${app.toggleAmounts} /></li>
       <${Reminders} app=${app} />
     </ul><//>
-    <${Section} title="Your Data"><ul>
-      ${settings.sample ? setting('trash', 'Clear sample data', 'Currently shown', () => app.open('erase'), 'deletes')
-        : setting('trash', 'Delete records', 'Transactions, bills, goals and budgets', () => app.open('erase'), 'deletes')}
-      ${setting('user', 'Delete account', 'Permanently removes everything', () => app.account('delete'), 'deletes')}
-    </ul><//></div></div>`;
+    <${Section} title="Your Data" class="your-data"><ul>
+      ${settings.sample ? setting('trash', 'Clear sample data', 'Start with your own numbers', () => app.open('erase'), 'deletes')
+        : setting('trash', 'Delete records', 'Start over and keep your account', () => app.open('erase'), 'deletes')}
+      ${setting('user', 'Delete account', 'Removes your records and sign-in for good', () => app.account('delete'), 'deletes')}
+    </ul><//>
+    <section class="signed-in" aria-label="Sign out"><p>Your records stay saved when you sign out.</p><button type="button" class="with-icon sign-out" onClick=${app.signOut}><${Icon} name="leave" size="20" />Sign Out</button></section></div></div>`;
 }

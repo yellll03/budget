@@ -113,7 +113,7 @@ function App() {
   }, [page]);
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), toast.undo ? 10000 : 4000);
+    const timer = setTimeout(() => setToast(null), toast.wait ?? (toast.undo ? 10000 : 4000));
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -141,7 +141,7 @@ function App() {
     setSession((old) => ({ ...old, username: null }));
     setState(null); setSheet(null); setAccountSheet(null); setMenu(false); setToast(null); setChat([]); setShown('cycle');
   }
-  const say = (text, undo) => setToast({ text, undo, id: Date.now() });
+  const say = (text, undo, wait) => setToast({ text, undo, wait, id: Date.now() });
   /**
    * Saves a change. `message` can be written from the new numbers. `keep` leaves the form open for the next entry.
    * `then` can name a sheet to go on to; the message and its Undo wait until that sheet is closed.
@@ -153,7 +153,7 @@ function App() {
       setState(result.state);
       const after = overview(result.state);
       const text = typeof message === 'function' ? message(after) : message;
-      const tell = () => say(text, result.undo);
+      const tell = () => say(text, result.undo, path === 'erase' ? 30000 : undefined);
       if (path === 'erase') setChat([]); // its answers were about the old records
       if (keep) return text;
       const onward = then?.(after);
@@ -209,7 +209,9 @@ function App() {
     guided: async () => { try { await api('PUT', 'settings', { onboarded: false }); await load(); } catch (error) { say(error.message); } },
     open: (name, props) => setSheet([name, props]), close: () => { setSheet(null); sheet?.[1]?.after?.(); }, account: setAccountSheet,
   };
-  if (!state.settings.onboarded) return html`<${Welcome} app=${app} /><${OpenSheet} app=${app} />`;
+  const message = html`<div class="toast" role="status">${toast && html`<div key=${toast.id}><span>${toast.text}</span>${toast.undo && html`<button type="button" onClick=${undo}>Undo</button>`}</div>`}</div>`;
+  // Clearing the records leads to setup, so the way back has to show there too.
+  if (!state.settings.onboarded) return html`<${Welcome} app=${app} /><${OpenSheet} app=${app} />${message}`;
 
   const name = state.settings.display_name || session.username;
   const Page = PAGES[page];
@@ -227,7 +229,7 @@ function App() {
     goals: { title: 'Goals', text: openGoals ? count(openGoals, 'active goal') : 'Save for what matters to you' },
     jar: { title: 'Savings Jar', text: 'Small amounts, one day at a time' },
     assistant: { title: 'Assistant' },
-    profile: { title: 'Profile', text: `Signed in as ${session.username}` },
+    profile: { title: 'Profile' },
   };
   const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${page === id ? id : `${id}-line`} /><span>${label}</span></a>`);
   const dock = ['home', 'budget', 'calendar', 'goals'].map((id) => links[NAV.findIndex(([name]) => name === id)]);
@@ -239,7 +241,7 @@ function App() {
     accounts: view.accounts.length > 0 && html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
       ${canTransfer(view) && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
       <button type="button" class="primary with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
-    goals: html`<button type="button" class="primary with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button>`,
+    goals: html`<button type="button" class="with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button>`,
     assistant: chat.length > 0 && html`<button type="button" onClick=${newChat}>New Chat</button>`,
   }[page];
 
@@ -248,7 +250,7 @@ function App() {
   const notices = noticesFor(state, view);
   const old = new Set(seenBy(session.username));
   const fresh = notices.filter((n) => !old.has(n.key)).length;
-  const showNotices = () => { app.open('notices'); markSeen(session.username, notices); setSeen((n) => n + 1); };
+  const showNotices = () => { app.open('notices', { fresh: notices.filter((n) => !old.has(n.key)).map((n) => n.key) }); markSeen(session.username, notices); setSeen((n) => n + 1); };
 
   return html`<div class=${slim ? 'frame slim' : 'frame'}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
@@ -277,7 +279,7 @@ function App() {
     <nav class="dock" aria-label="Main">${dock.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${dock.slice(2)}</nav>
     <${OpenSheet} app=${app} />
     ${accountSheet && html`<${AccountSheet} app=${app} name=${accountSheet} close=${() => setAccountSheet(null)} />`}
-    <div class="toast" role="status">${toast && html`<div key=${toast.id}><span>${toast.text}</span>${toast.undo && html`<button type="button" onClick=${undo}>Undo</button>`}</div>`}</div>
+    ${message}
   </div>`;
 }
 
