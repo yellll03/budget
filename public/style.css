@@ -971,7 +971,7 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .entry-brand > p { margin: 0; font-size: var(--t3); }
   .entry-brand .wordmark { height: 26px; align-self: center; }
   .entry-example, .entry-brand::after { display: none; }
-  .entry-form { grid-template-columns: minmax(0, 1fr); padding: 28px 20px 48px; }
+  .entry-form { grid-template-columns: minmax(0, 1fr); padding: clamp(40px, 8vh, 72px) 20px 48px; }
 }
 /* A name keeps room for a whole word; what no longer fits beside it goes below */
 @media (max-width: 399px) { .row { flex-wrap: wrap; column-gap: 8px; } .row .grow { flex-basis: 84px; } }
