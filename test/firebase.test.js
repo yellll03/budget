@@ -55,6 +55,22 @@ async function stop() { server.closeAllConnections(); await new Promise((done) =
 beforeEach(() => start());
 afterEach(stop);
 
+describe('Firebase’s sign-in pages on Montra’s own address', () => {
+  const page = async (path, options) => { const r = await fetch(base + path, options); return { status: r.status, type: r.headers.get('content-type'), text: await r.text() }; };
+  it('passes on the sign-in pages and nothing else', async () => {
+    await stop();
+    const asked = [];
+    await start({ firebase: createFirebase({ apiKey: 'k', projectId: 'montra-test', request: async (url) => { asked.push(url); return url.includes('gone') ? new Response('', { status: 404 }) : new Response('<p>helper</p>', { headers: { 'content-type': 'text/html', 'set-cookie': 'x=1' } }); } }) });
+    assert.deepEqual(await page('/__/auth/handler?state=a%20b'), { status: 200, type: 'text/html', text: '<p>helper</p>' });
+    assert.equal((await fetch(`${base}/__/auth/iframe.js`)).headers.get('set-cookie'), null);
+    assert.equal((await page('/__/auth/gone')).status, 404);
+    for (const path of ['/__/other', '/__/auth/a/b', '/__/auth/%2e%2e%2fx', '/__/auth/@evil.example']) assert.equal((await page(path)).status, 404);
+    assert.equal((await page('/__/auth/handler', { method: 'POST' })).status, 404);
+    assert.deepEqual(asked, ['handler?state=a%20b', 'iframe.js', 'gone'].map((x) => `https://montra-test.firebaseapp.com/__/auth/${x}`));
+  });
+  it('is not there without Firebase', async () => { await stop(); await start({ firebase: null }); assert.equal((await page('/__/auth/handler')).status, 404); });
+});
+
 describe('signing in with Google', () => {
   it('makes an account the first time and opens the same one after that', async () => {
     const first = await api('POST', '/api/google', { token: token() });

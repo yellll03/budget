@@ -28,6 +28,16 @@ export function createFirebase({ apiKey, projectId, request = fetch, call: admin
     throw Object.assign(new Error(`Firebase ${action}: ${data.error?.message ?? response.status}`), { reason: String(data.error?.message ?? '').split(/[ :]/)[0] });
   }
 
+  /** Firebase's own sign-in pages, passed on from Montra's address. iPhones need them there (see account.js). */
+  async function helper(path) {
+    let response;
+    try { response = await request(`https://${projectId}.firebaseapp.com${path}`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }); } catch { throw new InputError(DOWN, 502); }
+    if (response.status !== 200) throw new InputError(response.status === 404 ? 'Not found.' : DOWN, response.status === 404 ? 404 : 502);
+    const headers = {};
+    for (const name of ['content-type', 'cache-control', 'content-security-policy']) if (response.headers.get(name)) headers[name] = response.headers.get(name);
+    return { headers, content: Buffer.from(await response.arrayBuffer()) };
+  }
+
   let keys = { until: 0, certificates: {} };
   async function keyFor(id) {
     if (Date.now() > keys.until || !keys.certificates[id]) {
@@ -117,6 +127,7 @@ export function createFirebase({ apiKey, projectId, request = fetch, call: admin
   const codeText = (code) => { if (typeof code !== 'string' || !code || code.length > 500) throw new InputError(USED, 400); return code; };
 
   return {
+    helper,
     settings: { apiKey, projectId }, whoIs, sendReset, ...(admin ? { startReset, provesInbox } : {}),
     /** Whose link this is. Does not use it up. */
     readCode: async (code) => withCode({ oobCode: codeText(code) }),

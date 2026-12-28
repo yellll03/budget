@@ -22,19 +22,36 @@ const confirm = (of) => ({
   check: (value, values) => (value === values[of] ? '' : 'Passwords do not match.'),
 });
 
-/** Google's sign-in window. Loaded ahead of time, because browsers only allow a window right after a click. */
+/**
+ * On iPhone and iPad, in every browser, Google opens in this tab and then returns to Montra: a second window there
+ * often can't hand its answer back. That needs Firebase's sign-in pages on Montra's own address, so the server passes them on.
+ */
+const sameTab = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const AWAY = 'montra-google'; // set while this tab is away at Google
+const wentAway = () => { try { return sessionStorage.getItem(AWAY) === '1'; } catch { return false; } };
+const setAway = (on) => { try { if (on) sessionStorage.setItem(AWAY, '1'); else sessionStorage.removeItem(AWAY); } catch { /* storage is off */ } };
+
+/** Google's sign-in. Loaded ahead of time, because browsers only allow a window right after a click. Gives { start, finish }. */
 let google = null;
 function loadGoogle({ apiKey, projectId }) {
   google ??= Promise.all([import('./vendor/firebase-app.js'), import('./vendor/firebase-auth.js')]).then(([{ initializeApp }, sdk]) => {
-    const auth = sdk.initializeAuth(initializeApp({ apiKey, projectId, authDomain: `${projectId}.firebaseapp.com` }),
+    const auth = sdk.initializeAuth(initializeApp({ apiKey, projectId, authDomain: sameTab ? window.location.host : `${projectId}.firebaseapp.com` }),
       { persistence: sdk.inMemoryPersistence, popupRedirectResolver: sdk.browserPopupRedirectResolver });
     const provider = new sdk.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    return async () => {
-      const { user } = await sdk.signInWithPopup(auth, provider);
-      const token = await user.getIdToken();
+    const tokenOf = async (result) => {
+      if (!result) return null; // came back without choosing an account
+      const token = await result.user.getIdToken();
       sdk.signOut(auth); // Montra keeps its own session
       return token;
+    };
+    return {
+      start: async () => {
+        if (!sameTab) return tokenOf(await sdk.signInWithPopup(auth, provider));
+        setAway(true);
+        try { return await sdk.signInWithRedirect(auth, provider); } catch (error) { setAway(false); throw error; } // leaves the page
+      },
+      finish: async () => tokenOf(await sdk.getRedirectResult(auth)),
     };
   }).catch((error) => { google = null; throw error; });
   return google;
@@ -52,17 +69,23 @@ const GOOGLE_ICON = 'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/goo
 
 /** Shown even before Firebase is set up; until then, pressing it says so. */
 function GoogleButton({ firebase, label, onEnter, onConnect }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => Boolean(firebase) && wentAway());
   const [failure, setFailure] = useState('');
   const [soon, setSoon] = useState(false);
   const [icon, setIcon] = useState(true);
-  useEffect(() => { if (firebase) loadGoogle(firebase).catch(() => {}); }, []);
-  const start = async () => {
-    if (!firebase) { setSoon(true); return; }
+  useEffect(() => {
+    if (!firebase) return undefined;
+    if (wentAway()) { setAway(false); enter('finish'); } else loadGoogle(firebase).catch(() => {});
+    const back = (event) => { if (event.persisted) { setAway(false); setBusy(false); } }; // the Back button brought this page back as it was
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
+  const enter = async (step) => {
     setBusy(true); setFailure('');
     let token;
     try {
-      token = await (await loadGoogle(firebase))();
+      token = await (await loadGoogle(firebase))[step]();
+      if (!token) { setBusy(false); return; }
       await api('POST', 'google', { token });
       await onEnter();
     } catch (error) {
@@ -70,6 +93,7 @@ function GoogleButton({ firebase, label, onEnter, onConnect }) {
       setFailure(googleProblem(error)); setBusy(false);
     }
   };
+  const start = () => { if (firebase) enter('start'); else setSoon(true); };
   return html`<div class="google"><p class="or" aria-hidden="true"><span>${label}</span></p><button type="button" disabled=${busy} onClick=${start}>${icon && html`<img src=${GOOGLE_ICON} alt="" width="20" height="20" referrerPolicy="no-referrer" onError=${() => setIcon(false)} />`}${busy ? 'Waiting for Google…' : 'Continue With Google'}</button>
     ${soon && html`<p class="hint" role="status">Google sign-in is coming soon. For now, use the form above.</p>`}
     ${failure && html`<p class="error" role="alert"><${Icon} name="alert" size="16" /><span>${failure}</span></p>`}</div>`;

@@ -101,7 +101,10 @@ function sendJson(response, status, data) {
 }
 
 /** Google's sign-in window and reminders need these. Without Firebase, nothing outside Montra is allowed. */
-const googlePolicy = (projectId) => `; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com; frame-src https://${projectId}.firebaseapp.com`;
+const googlePolicy = (projectId) => `; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com; frame-src 'self' https://${projectId}.firebaseapp.com`;
+
+/** Firebase's sign-in pages, which iPhones open from Montra's own address. */
+const HELPER = /^\/__\/(auth\/[a-z]+(\.js)?|firebase\/init\.json)$/;
 
 async function sendFile(response, pathname, extraPolicy = '') {
   const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
@@ -271,6 +274,11 @@ export function createApp({ accounts, online = false, inviteCode = '', firebase 
       if (url.pathname === '/healthz') return sendJson(response, 200);
       if (!url.pathname.startsWith('/api/')) {
         if (request.method !== 'GET') throw new InputError('Not found.', 404);
+        if (firebase && HELPER.test(url.pathname)) {
+          const page = await firebase.helper(url.pathname + url.search);
+          response.writeHead(200, { ...page.headers, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
+          return response.end(page.content);
+        }
         return await sendFile(response, decodeURIComponent(url.pathname), extraPolicy);
       }
 
