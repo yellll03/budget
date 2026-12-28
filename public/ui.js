@@ -85,6 +85,9 @@ export const Badge = ({ name = '', icon }) => {
 export const Statement = ({ rows }) => html`<table class="statement"><tbody>${rows.map(([key, label, amount, open, hint], i) => html`
   <tr key=${label} class=${i === rows.length - 1 ? 'total' : ''}><th scope="row"><i class=${key} aria-hidden="true" />${open ? html`<button type="button" class="line-link" onClick=${open}>${label}<span class="sr">. ${hint}</span></button>` : label}</th><td class="num">${money(amount)}</td></tr>`)}</tbody></table>`;
 
+/** The one big amount on a card. The more digits it has, the smaller it is set, so it stays on one line. */
+export const Figure = ({ children, hero, live }) => html`<p class=${`${hero ? 'hero-figure' : 'figure'} num`} style=${{ '--digits': Math.max(8, String(children).length) }} aria-live=${live ? 'polite' : undefined}>${children}</p>`;
+
 export const Section = ({ title, action, children, class: name = '' }) => html`
   <section class=${name}>
     <div class="section-head"><h2>${title}</h2>${action}</div>
@@ -342,7 +345,7 @@ export function Form({ fields, initial = {}, submit, busy, onSubmit, remove, chi
     ${asking ? html`<div class="confirm" role="alert"><p>${remove.question}</p>
         <div class="buttons"><button type="button" class="danger with-icon" disabled=${working} onClick=${() => attempt(remove.run)}><${Icon} name="trash" size="18" />Delete ${remove.what}</button>
         <button type="button" autoFocus data-keep onClick=${keep}>Keep ${remove.what}</button></div></div>`
-      : html`<div class="buttons"><button class=${danger ? 'danger' : 'primary'} disabled=${working}>${working ? busy ?? 'Saving…' : submit}</button>${again && html`<button class="again" value="again" disabled=${working}>${again}</button>`}${secondary}
+      : html`<div class="buttons"><button class=${danger ? 'danger' : 'primary'} disabled=${working}>${working && html`<i class="spin" aria-hidden="true" />`}${working ? busy ?? 'Saving…' : submit}</button>${again && html`<button class="again" value="again" disabled=${working}>${again}</button>`}${secondary}
         ${remove && html`<button type="button" ref=${removing} class="link end danger-text with-icon" onClick=${() => setAsking(true)}><${Icon} name="trash" size="18" />Delete</button>`}</div>`}
   </form>`;
 }

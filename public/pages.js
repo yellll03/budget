@@ -1,6 +1,6 @@
 // The four main pages, plus profile.
 import { html, useEffect, useState } from './react.js';
-import { Badge, Empty, Facts, Icon, Meter, Pockets, Section, ShareBar, ShowFew, Statement, Tabs, Tag } from './ui.js';
+import { Badge, Empty, Facts, Icon, Meter, Pockets, Section, ShareBar, ShowFew, Statement, Tabs, Tag, Figure } from './ui.js';
 import { dueIn, fullDate, longDate, money, shortDate } from './format.js';
 import { balanceUnknown, cycleEnded, nearLimit } from './checks.js';
 import { addDays, dayOfWeek, daysBetween, readDays } from './dates.js';
@@ -65,7 +65,7 @@ function Hero({ app }) {
     <div class="spend-head"><h2 id="safe">${short ? 'You are short by' : 'You can spend'}</h2>
       <button type="button" class="icon-button cover" aria-label=${label} title=${label} onClick=${app.toggleAmounts}><${Icon} name=${app.covered ? 'eye-off' : 'eye'} size="20" /></button>
       <button type="button" class="link" onClick=${() => app.open('working')}>See how<span class="sr"> this is calculated</span></button></div>
-    <p class="hero-figure num">${money(Math.abs(view.safe))}</p>
+    <${Figure} hero>${money(Math.abs(view.safe))}<//>
     <p class="spend-line">${tone !== 'track' && html`<${Tag} tone=${tone} text=${MOODS[tone]} />`}<span>${short ? `Your money runs out ${out ? `on ${shortDate(out)}` : `before ${shortDate(view.until)}`}`
       : view.days === 1 ? 'For today' : `${money(wholePeso(view.per_day))} a day until ${shortDate(view.until)}`}</span></p>
     <div class="spend-from">${from.map(([name, amount, hint, open]) => html`<button type="button" key=${name} onClick=${open}><small>${name}</small><strong class="num">${money(amount)}</strong><span class="sr">${hint}</span></button>`)}</div>
@@ -410,13 +410,13 @@ export function Goals({ app }) {
   const setAside = () => (waiting.length > 1 ? app.open('set-aside') : app.open('move', { goal: waiting[0], direction: 'in' }));
   return html`<div class="goals-page">
     ${target > 0 && html`<section class="spend"><div class="spend-head"><h2>Total Saved</h2></div>
-        <p class="figure hero-figure num" aria-live="polite">${money(saved)}</p>
+        <${Figure} hero live>${money(saved)}<//>
         <p class="so-far"><span>of ${money(target)} across ${view.goals.length} ${view.goals.length === 1 ? 'goal' : 'goals'}</span><b>${Math.min(100, Math.floor((saved / target) * 100))}%</b></p>
         <${Meter} value=${saved} max=${target} label="Saved across all goals" />
         <div class="spend-from"><div><small>Left to save</small><strong class="num">${money(Math.max(0, target - saved))}</strong></div>
           <div><small>Every month</small><strong class="num">${money(monthly)}</strong></div>
           <div><small>Goals reached</small><strong class="num">${view.goals.filter((g) => g.left === 0).length} of ${view.goals.length}</strong></div></div></section>
-      <${Section} title="This Cycle" class="cycle-card">${view.savings_plan > 0 ? html`<p class="figure num">${money(view.to_save)}</p>
+      <${Section} title="This Cycle" class="cycle-card">${view.savings_plan > 0 ? html`<${Figure}>${money(view.to_save)}<//>
           <small>${view.to_save > 0 ? `to set aside by ${shortDate(view.until)}` : `All done. ${money(view.savings_plan)} set aside`}</small>
           <ul class="shares plain-shares">${planned.slice(0, named).map((g) => html`<li key=${g.id}><span class="grow">${g.name}</span><strong class=${`num ${g.still_to_save > 0 ? '' : 'in'}`}>${g.still_to_save > 0 ? money(g.still_to_save) : 'Done'}</strong></li>`)}
             ${planned.length > named && html`<li><span class="grow muted">${planned.length - named} more ${planned.length - named === 1 ? 'goal' : 'goals'}</span><strong class=${`num ${view.to_save > 0 ? '' : 'in'}`}>${view.to_save > 0 ? money(planned.slice(named).reduce((t, g) => t + g.still_to_save, 0)) : 'Done'}</strong></li>`}</ul>

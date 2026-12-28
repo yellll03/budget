@@ -1,6 +1,6 @@
 // The Accounts page: every e-wallet, bank and cash balance, what adds up to money after bills, and its forms.
 import { html, useState } from './react.js';
-import { Badge, Facts, Form, Icon, Meter, Section, ShareBar, ShowFew, usePhone } from './ui.js';
+import { Badge, Facts, Form, Icon, Meter, Section, ShareBar, ShowFew, usePhone, Figure } from './ui.js';
 import { dueIn, fullDate, money, parseMoney, shortDate } from './format.js';
 import { daysBetween } from './dates.js';
 import { duplicateName, notFuture } from './checks.js';
@@ -41,7 +41,7 @@ export function CardFace({ account: a, holder, note }) {
   return html`<span class=${`card-face ${a.color || USUAL_COLOR[a.type]}`}>
     <span class="card-top"><strong>${a.name}</strong>${note ?? html`<${Icon} name=${icon} size="22" />`}</span>
     ${a.type === 'bank' || isCredit(a) ? html`<i class="card-chip" aria-hidden="true" />` : html`<i class="card-chip none" />`}
-    <span class="card-amount"><small class=${isCredit(a) ? '' : 'sr'}>${isCredit(a) ? 'You owe' : 'Balance'}</small><b class="num">${money(isCredit(a) ? a.owed : a.balance)}</b></span>
+    <span class="card-amount"><small class=${isCredit(a) ? '' : 'sr'}>${isCredit(a) ? 'You owe' : 'Balance'}</small><b class="num" style=${{ '--digits': money(isCredit(a) ? a.owed : a.balance).length }}>${money(isCredit(a) ? a.owed : a.balance)}</b></span>
     <span class="card-end"><span>${holder}</span><span>${label}</span></span></span>`;
 }
 
@@ -131,12 +131,12 @@ export function Accounts({ app }) {
       ${phone || list.length > FULL ? html`${list.length > 0 && html`<${ShowFew} list=${list} noun="Accounts">${(shown) => (phone ? html`<${Stack} app=${app} list=${shown} />` : html`<ul class="line-list">${shown.map((a) => html`<${AccountLine} key=${a.id} app=${app} a=${a} />`)}</ul>`)}<//>`}
           ${loose !== 0 && html`<p class="no-category"><span><strong>Not in an account</strong><small>${looseText}</small></span><strong class="num">${money(loose)}</strong></p>`}`
         : html`<ul class="cards">${list.map((a) => html`<${Account} key=${a.id} app=${app} a=${a} />`)}
-        ${loose !== 0 && html`<li><span class="card-face none"><span class="card-top"><strong>Not in an account</strong><${Icon} name="coin" size="22" /></span><span class="card-amount"><b class="num">${money(loose)}</b></span><span class="card-end"><span>${looseText}</span></span></span></li>`}</ul>`}<//>`;
+        ${loose !== 0 && html`<li><span class="card-face none"><span class="card-top"><strong>Not in an account</strong><${Icon} name="coin" size="22" /></span><span class="card-amount"><b class="num" style=${{ '--digits': money(loose).length }}>${money(loose)}</b></span><span class="card-end"><span>${looseText}</span></span></span></li>`}</ul>`}<//>`;
   };
   const others = view.not_counted;
   const parts = [['Yours to keep', 'gold', view.net], ...(others ? [['Not counted', 'savings', others]] : []), ...(view.owed > 0 ? [['Credit cards', 'cards', view.owed]] : []), [`Bills by ${shortDate(view.until)}`, 'brand', view.reserved, () => app.go('budget', 'bills')]];
   return html`<div class="accounts-page">
-    <${Section} title="Money After Bills" class="after-bills"><p class="figure num" aria-live="polite">${money(view.net)}</p>
+    <${Section} title="Money After Bills" class="after-bills"><${Figure} live>${money(view.net)}<//>
         <p class="lead">${view.accounts.filter((a) => a.counted).length} of ${view.accounts.length} accounts counted</p>
         <${ShareBar} parts=${parts.map(([, tone, amount]) => [tone, amount])} />
         <ul class="key">${parts.map(([name, tone, amount, open]) => { const inside = html`<i class=${tone} /><span class="grow">${name}</span><span class="num">${money(amount)}</span>`; return html`<li key=${name}>${open ? html`<button type="button" onClick=${open}>${inside}</button>` : inside}</li>`; })}</ul>
@@ -188,7 +188,7 @@ export function NetSavings({ app }) {
   const { view } = app;
   const { net_savings_part: savings, net_everyday_part: everyday } = view;
   return html`<${Section} title="Money After Bills" class="net" action=${html`<button type="button" class="link" onClick=${() => app.go('accounts')}>Accounts</button>`}>
-    <p class="figure num">${money(view.net)}</p><p class="lead">After bills due by ${shortDate(view.until)}</p>
+    <${Figure}>${money(view.net)}<//><p class="lead">After bills due by ${shortDate(view.until)}</p>
     ${savings > 0 && everyday > 0 && html`<div class="stack-bar" aria-hidden="true"><i class="savings" style=${{ flexGrow: savings }} /><i class="gold" style=${{ flexGrow: everyday }} /></div>`}
     <ul class="key"><li><i class="savings" /><span class="grow">Savings</span><span class="num">${money(savings)}</span></li>
       <li><i class="gold" /><span class="grow">Everyday money</span><span class="num">${money(everyday)}</span></li></ul>

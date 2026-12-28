@@ -1,6 +1,6 @@
 // The Savings Jar: pick a small amount, drop it in every day or week, and watch the calendar fill up.
 import { html, useEffect, useRef, useState } from './react.js';
-import { Facts, Form, Icon, Meter, Section } from './ui.js';
+import { Facts, Form, Icon, Meter, Section, Figure } from './ui.js';
 import { Coin } from './brand.js';
 import { addDays, addMonths, startOfWeek } from './dates.js';
 import { fullDate, longDate, money, shortDate, symbol } from './format.js';
@@ -252,7 +252,7 @@ export function JarPage({ app }) {
   const weekly = jar.jar_every === 'week';
   return html`<div class="jar-page">
     <div class="jar-top"><section class="jar-now"><div class="jar-stage"><${JarPicture} count=${jar.count} dropped=${jar.dropped} busy=${busy} onDrop=${drop} /><p class="hint" aria-hidden="true">Drag the coin in, or shake the jar</p></div>
-        <div class="jar-side"><div class="jar-head"><div><h2>In Your Jar</h2><p class="figure num" aria-live="polite">${money(jar.saved)}</p>
+        <div class="jar-side"><div class="jar-head"><div><h2>In Your Jar</h2><${Figure} live>${money(jar.saved)}<//>
             <p class="lead">${money(jar.jar_amount)} ${everyDay(jar)}, ${jar.done ? 'done for' : 'not yet'} ${weekly ? 'this week' : 'today'}</p></div>
             <button type="button" class="link" onClick=${() => app.open('jar')}>Settings</button></div>
           <div class="jar-picks">

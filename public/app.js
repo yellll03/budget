@@ -51,6 +51,7 @@ function App() {
   const [state, setState] = useState(null);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
+  const [entering, setEntering] = useState(false);
   const [page, setPage] = useState(pageFromAddress);
   const [tab, setTab] = useState('plan');
   const [day, setDay] = useState(null);
@@ -137,7 +138,21 @@ function App() {
 
   const view = useMemo(() => state && overview(state), [state]);
 
+  /** Signing in and signing out both start over at Home. It replaces the address, so Back doesn't return to the last visit's page. */
+  function startAtHome(address) {
+    window.history.replaceState(null, '', window.location.pathname + address);
+    current.current = 'home';
+    setPage('home'); setTab('plan');
+  }
+  /** Someone has just signed in: the loading screen shows at once, and Home comes after it. */
+  const enter = async () => {
+    setNotice(''); setEntering(true); startAtHome('#home');
+    await load();
+    setEntering(false);
+    window.scrollTo(0, 0);
+  };
   function leave(ended) {
+    startAtHome('');
     setNotice(ended ? 'Your session has expired. Please sign in again.' : '');
     setSession((old) => ({ ...old, username: null }));
     setState(null); setSheet(null); setAccountSheet(null); setMenu(false); setToast(null); setChat([]); setShown('cycle');
@@ -184,7 +199,6 @@ function App() {
   const endSession = async () => {
     try { await api('POST', 'signout'); } catch (error) { if (error.status !== 401) throw error; } // 401: already signed out
     sessionStorage.clear();
-    window.location.hash = '';
     leave(false);
   };
   const signOut = () => setSheet(['confirm', {
@@ -199,8 +213,8 @@ function App() {
   if (failure && !state) {
     return html`<div class="center"><${Wordmark} height="30" /><p>${failure}</p><button type="button" class="primary" onClick=${load}>Try Again</button></div>`;
   }
-  if (!session) return html`<${Loading} />`;
-  if (!session.username || (session.firebase && resetCode())) return html`<${Entry} inviteOnly=${session.invite_only} firebase=${session.firebase} notice=${notice} onEnter=${async () => { setNotice(''); await load(); }} />`;
+  if (!session || entering) return html`<${Loading} />`;
+  if (!session.username || (session.firebase && resetCode())) return html`<${Entry} inviteOnly=${session.invite_only} firebase=${session.firebase} notice=${notice} onEnter=${enter} />`;
   if (!state) return html`<${Loading} />`;
 
   const toggleAmounts = () => { setCovered(!covered); remember(HIDE, covered ? 'no' : 'yes'); };

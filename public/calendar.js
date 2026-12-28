@@ -1,4 +1,5 @@
 // The Calendar page: a month of bills, paydays and goals, with notes that can be pinned to a day.
+import { wholePeso } from './pages.js';
 import { html, useMemo, useRef, useState } from './react.js';
 import { Badge, Icon } from './ui.js';
 import { fullDate, longDate, money, shortDate } from './format.js';
@@ -109,7 +110,7 @@ export function Calendar({ app }) {
           aria-pressed=${date === selected} onClick=${() => choose(date)}
           onDragOver=${(event) => { event.preventDefault(); if (over !== date) setOver(date); }} onDragLeave=${() => setOver(null)} onDrop=${drop(date)}>
           <span class="date"><span class="sr">${fullDate(date)}${date === state.today ? ', today' : ''}</span><span aria-hidden="true">${dayOf(date)}</span></span>
-          <span class=${chips.length > 1 ? 'chips many' : 'chips'}>${chips.slice(0, chips.length > 3 ? 2 : 3).map(([tone, label, amount], i) => html`<span class=${`chip ${tone}`} key=${i}><span>${label}</span>${amount > 0 && html`<b class="num">${money(amount)}</b>`}</span>`)}
+          <span class=${chips.length > 1 ? 'chips many' : 'chips'}>${chips.slice(0, chips.length > 3 ? 2 : 3).map(([tone, label, amount], i) => html`<span class=${`chip ${tone}`} key=${i}><span>${label}</span>${amount > 0 && html`<b class="num">${money(amount >= 1000000 ? wholePeso(amount) : amount)}</b>`}</span>`)}
             ${chips.length > 3 && html`<span class="more">${chips.length - 2} more</span>`}</span></button>`;
       })}</div>
       <ul class="legend"><li><i class="chip income" />Income</li><li><i class="chip bill" />Bill</li><li><i class="chip goal" />Goal</li><li><i class="chip note" />Note</li></ul>

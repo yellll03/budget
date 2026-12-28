@@ -10,7 +10,7 @@ import { fullDate, money, shortDate } from './format.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, cycleFor, goalFields, goalName, nameOf, payAmount, payFields, payReady, payStart, pick } from './choices.js';
 import { emailProblem, passwordProblem, passwordRules, usernameProblem } from './rules.js';
-import { Wordmark } from './brand.js';
+import { Wordmark, TossedWordmark } from './brand.js';
 
 const email = { name: 'email', label: 'Email Address', kind: 'email', required: true, noSpaces: true, autocomplete: 'email', check: emailProblem, max: 254 };
 const current = (label = 'Password') => ({ name: 'password', label, kind: 'password', required: true, autocomplete: 'current-password' });
@@ -68,34 +68,38 @@ const googleProblem = (error) => ({
 // Google's own icon, from Google's own address: the one its sign-in kit uses. Without a connection the button is text only.
 const GOOGLE_ICON = 'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg';
 
+const ASKING = 'Waiting for Google…'; // its window is open beside Montra, so the page stays as it is
+
 /** Shown even before Firebase is set up; until then, pressing it says so. */
 function GoogleButton({ firebase, label, onEnter, onConnect }) {
-  const [busy, setBusy] = useState(() => Boolean(firebase) && wentAway());
+  const [wait, setWait] = useState(() => (firebase && wentAway() ? 'Signing you in' : '')); // what is going on, if anything
   const [failure, setFailure] = useState('');
   const [soon, setSoon] = useState(false);
   const [icon, setIcon] = useState(true);
   useEffect(() => {
     if (!firebase) return undefined;
     if (wentAway()) { setAway(false); enter('finish'); } else loadGoogle(firebase).catch(() => {});
-    const back = (event) => { if (event.persisted) { setAway(false); setBusy(false); } }; // the Back button brought this page back as it was
+    const back = (event) => { if (event.persisted) { setAway(false); setWait(''); } }; // the Back button brought this page back as it was
     window.addEventListener('pageshow', back);
     return () => window.removeEventListener('pageshow', back);
   }, []);
   const enter = async (step) => {
-    setBusy(true); setFailure('');
+    setWait(step === 'finish' ? 'Signing you in' : sameTab ? 'Opening Google' : ASKING); setFailure('');
     let token;
     try {
       token = await (await loadGoogle(firebase))[step]();
-      if (!token) { setBusy(false); return; }
+      if (!token) { setWait(''); return; }
+      setWait('Signing you in');
       await api('POST', 'google', { token });
       await onEnter();
     } catch (error) {
       if (error.status === 409 && error.fields?.password) { onConnect({ token, message: error.fields.password }); return; }
-      setFailure(googleProblem(error)); setBusy(false);
+      setFailure(googleProblem(error)); setWait('');
     }
   };
   const start = () => { if (firebase) enter('start'); else setSoon(true); };
-  return html`<div class="google"><p class="or" aria-hidden="true"><span>${label}</span></p><button type="button" disabled=${busy} onClick=${start}>${icon && html`<img src=${GOOGLE_ICON} alt="" width="20" height="20" referrerPolicy="no-referrer" onError=${() => setIcon(false)} />`}${busy ? 'Waiting for Google…' : 'Continue With Google'}</button>
+  return html`<div class="google"><p class="or" aria-hidden="true"><span>${label}</span></p><button type="button" disabled=${Boolean(wait)} onClick=${start}>${icon && html`<img src=${GOOGLE_ICON} alt="" width="20" height="20" referrerPolicy="no-referrer" onError=${() => setIcon(false)} />`}${wait ? ASKING : 'Continue With Google'}</button>
+    ${wait && wait !== ASKING && html`<div class="center entering"><${TossedWordmark} /><p role="status">${wait}</p></div>`}
     ${soon && html`<p class="hint" role="status">Google sign-in is coming soon. For now, use the form above.</p>`}
     ${failure && html`<p class="error" role="alert"><${Icon} name="alert" size="16" /><span>${failure}</span></p>`}</div>`;
 }
