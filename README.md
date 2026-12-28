@@ -26,7 +26,7 @@ There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
 - **Accounts** say where the money is: e-wallets, banks and cash. Everyday accounts add up to cash; savings accounts hold goal money and other savings.
 - **Credit cards** are money you owe. A purchase counts as spending right away and adds to what you owe, but cash only drops when you pay the card. Paying the card is a transfer, never a second expense.
 - **Savings jar**: a fixed amount to drop in every day or week. It is protected like any goal, and the calendar shows what it could reach.
-- **Net savings** = every counted account - unpaid bills due before your next income - what counted credit cards are owed. Turning an account off leaves it out of net savings only. Turning a credit card off means someone else pays it, so it is left out of safe-to-spend too.
+- **Money after bills** = every counted account - unpaid bills due before your next income - what counted credit cards are owed. Turning an account off leaves it out of this figure only. Turning a credit card off means someone else pays it, so it is left out of safe-to-spend too.
 - **Transfers** between your own accounts are not income or an expense. Only a fee is.
 - **Money cycle**: weekly, twice monthly, monthly, irregular or custom dates. Plans adjust to fit.
 

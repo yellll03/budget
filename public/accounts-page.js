@@ -1,6 +1,6 @@
-// The Accounts page: every e-wallet, bank and cash balance, what adds up to net savings, and its forms.
+// The Accounts page: every e-wallet, bank and cash balance, what adds up to money after bills, and its forms.
 import { html, useState } from './react.js';
-import { Badge, Facts, Form, Icon, Meter, Pockets, Section, ShareBar, Top } from './ui.js';
+import { Badge, Facts, Form, Icon, Meter, Section, ShareBar } from './ui.js';
 import { dueIn, fullDate, money, parseMoney, shortDate } from './format.js';
 import { daysBetween } from './dates.js';
 import { duplicateName, notFuture } from './checks.js';
@@ -61,42 +61,43 @@ function status(app, a) {
   return [goals.length ? `For ${goals.join(', ')}` : `Checked ${age === 0 ? 'today' : shortDate(a.checked)}`, ''];
 }
 
-const setCounted = (app, a) => app.act(`${a.name} ${a.counted ? 'left out of' : 'counted in'} net savings`, 'PUT', `accounts/${a.id}`, { counted: !a.counted }).catch((error) => app.say(error.message));
+const setCounted = (app, a) => app.act(`${a.name} ${a.counted ? 'left out of' : 'counted in'} your money after bills`, 'PUT', `accounts/${a.id}`, { counted: !a.counted }).catch((error) => app.say(error.message));
 
 function Account({ app, a }) {
   const [text, tone] = status(app, a);
   return html`<li class=${a.counted ? '' : 'off'}><button type="button" class="card-button" onClick=${() => app.open('card', { id: a.id })}><${CardFace} account=${a} holder=${holderName(app)} /><span class="sr">Open</span></button>
-    <div class="card-foot"><small class=${tone}>${text}</small><${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in net savings`} onChange=${() => setCounted(app, a)} /></div></li>`;
+    <div class="card-foot"><small class=${tone}>${text}</small><${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in money after bills`} onChange=${() => setCounted(app, a)} /></div></li>`;
 }
 
 export function Accounts({ app }) {
   const { state, view } = app;
   if (!view.accounts.length) {
     return html`<div class="blank"><${Badge} icon="accounts" /><h2>See all your money in one place</h2>
-      <p>Add your e-wallets, banks, cash and credit cards. Choose which ones count toward your net savings.</p>
+      <p>Add your e-wallets, banks, cash and credit cards. Choose which ones count toward your money after bills.</p>
       <button type="button" class="primary" onClick=${() => app.open('account')}>Add Your First Account</button></div>`;
   }
   const group = (use, title, loose, looseText) => {
     const list = view.accounts.filter((a) => a.use === use);
     if (!list.length && !loose) return null;
     const total = list.reduce((n, a) => n + (use === 'credit' ? a.owed : a.balance), 0) + loose;
-    return html`<${Section} title=${html`${title} <span class="num">${money(total)}</span>`} action=${html`<span class="hint">Count in net</span>`}>
+    return html`<${Section} title=${html`${title} <span class="num">${money(total)}</span>`} action=${html`<span class="hint">Count this</span>`}>
       <ul class="cards">${list.map((a) => html`<${Account} key=${a.id} app=${app} a=${a} />`)}
         ${loose !== 0 && html`<li><span class="card-face none"><span class="card-top"><strong>Not in an account</strong><${Icon} name="coin" size="22" /></span><span class="card-amount"><b class="num">${money(loose)}</b></span><span class="card-end"><span>${looseText}</span></span></span></li>`}</ul><//>`;
   };
   const others = view.not_counted;
-  return html`<${Top} label="Net savings" figure=${money(view.net)} line=${`${view.accounts.filter((a) => a.counted).length} of ${view.accounts.length} accounts counted`}>
-      <div class="goes-head"><h3>From ${money(view.all_money)} in all</h3></div>
-      <${ShareBar} parts=${[['gold', view.net], ['savings', others], ['cards', view.owed], ['brand', view.reserved]]} />
-      <${Pockets} parts=${[['Yours to keep', 'gold', money(view.net)], ...(others ? [['Not counted', 'savings', money(others)]] : []),
-        ...(view.owed > 0 ? [['Credit cards', 'cards', money(view.owed)]] : []), [`Bills by ${shortDate(view.until)}`, 'brand', money(view.reserved), null, () => app.go('budget', 'bills')]]} /><//>
-    <div class="accounts-page">
+  const parts = [['Yours to keep', 'gold', view.net], ...(others ? [['Not counted', 'savings', others]] : []), ...(view.owed > 0 ? [['Credit cards', 'cards', view.owed]] : []), [`Bills by ${shortDate(view.until)}`, 'brand', view.reserved, () => app.go('budget', 'bills')]];
+  return html`<div class="accounts-page">
+    <${Section} title="Money After Bills" class="after-bills"><p class="figure num" aria-live="polite">${money(view.net)}</p>
+        <p class="lead">${view.accounts.filter((a) => a.counted).length} of ${view.accounts.length} accounts counted</p>
+        <${ShareBar} parts=${parts.map(([, tone, amount]) => [tone, amount])} />
+        <ul class="key">${parts.map(([name, tone, amount, open]) => { const inside = html`<i class=${tone} /><span class="grow">${name}</span><span class="num">${money(amount)}</span>`; return html`<li key=${name}>${open ? html`<button type="button" onClick=${open}>${inside}</button>` : inside}</li>`; })}</ul>
+        <p class="hint">Turn off money you are holding for someone else. It stays on your list${view.accounts.some(isCredit) ? '. A card you turn off is one that someone else pays.' : ', and what you can spend does not change.'}</p><//>
+    <div class="wallet">
       ${group('everyday', 'Everyday', view.loose, view.loose < 0 ? 'Spending recorded without an account' : 'Part of your balance with no account yet')}
       ${group('savings', 'Savings', view.loose_goals, 'Goal money. Edit the goal to choose where it is kept.')}
-      ${group('credit', 'Credit Cards', 0)}
-      ${state.transfers.length > 0 && html`<${Section} title="Recent Transfers"><ul class="rows">${state.transfers.slice(0, 4).map((t) => html`<li key=${t.id}><button type="button" class="row" onClick=${() => app.open('transfer-done', { transfer: t })}>
-        <span class="grow"><strong>${accountName(state, t.from_id) ?? 'Deleted account'} to ${accountName(state, t.to_id) ?? 'deleted account'}</strong><small>${shortDate(t.date)}</small></span><span class="num">${money(t.amount)}</span></button></li>`)}</ul><//>`}
-      <p class="hint">Turn off money you are holding for someone else. It stays on your list${view.accounts.some(isCredit) ? '. A card you turn off is one that someone else pays.' : ', and what you can spend does not change.'}</p></div>`;
+      ${group('credit', 'Credit Cards', 0)}</div>
+    ${state.transfers.length > 0 && html`<${Section} title="Recent Transfers" class="transfers"><ul class="rows">${state.transfers.slice(0, 3).map((t) => html`<li key=${t.id}><button type="button" class="row" onClick=${() => app.open('transfer-done', { transfer: t })}>
+        <span class="grow"><strong>${accountName(state, t.from_id) ?? 'Deleted account'} to ${accountName(state, t.to_id) ?? 'deleted account'}</strong><small>${shortDate(t.date)}</small></span><span class="num">${money(t.amount)}</span></button></li>`)}</ul><//>`}</div>`;
 }
 
 /** Everything about one account: its card, what happened on it, and what can be done with it. */
@@ -133,7 +134,7 @@ export function CardDetails({ app, id }) {
 export function NetSavings({ app }) {
   const { view } = app;
   const { net_savings_part: savings, net_everyday_part: everyday } = view;
-  return html`<${Section} title="Net Savings" class="net" action=${html`<button type="button" class="link" onClick=${() => app.go('accounts')}>Accounts</button>`}>
+  return html`<${Section} title="Money After Bills" class="net" action=${html`<button type="button" class="link" onClick=${() => app.go('accounts')}>Accounts</button>`}>
     <p class="figure num">${money(view.net)}</p><p class="lead">After bills due by ${shortDate(view.until)}</p>
     ${savings > 0 && everyday > 0 && html`<div class="stack-bar" aria-hidden="true"><i class="savings" style=${{ flexGrow: savings }} /><i class="gold" style=${{ flexGrow: everyday }} /></div>`}
     <ul class="key"><li><i class="savings" /><span class="grow">Savings</span><span class="num">${money(savings)}</span></li>
@@ -172,7 +173,7 @@ export function AccountForm({ app, account = {} }) {
       ] : []),
       { name: 'color', label: 'Card Color', kind: 'swatch', options: COLORS },
       ...unplaced.map((g) => ({ name: `goal_${g.id}`, label: `Keeps my ${g.name} money (${money(g.saved)})`, kind: 'checkbox', show: savings })),
-      { name: 'counted', label: 'Count in net savings', kind: 'checkbox', hint: account.type === 'credit' ? 'Turn off if someone else pays this card.' : 'Turn off if this is someone else’s money or card.' },
+      { name: 'counted', label: 'Count in money after bills', kind: 'checkbox', hint: account.type === 'credit' ? 'Turn off if someone else pays this card.' : 'Turn off if this is someone else’s money or card.' },
     ]}
     onSubmit=${save}
     remove=${editing && {

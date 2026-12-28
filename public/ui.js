@@ -89,12 +89,6 @@ export function GoesStays({ state, also, stays }) {
     ${stays && html`<div class="stays"><dt><${Icon} name="check" size="18" />Will stay</dt><dd><p>${stays}</p></dd></div>`}</dl>`;
 }
 
-/** The top of a page: one figure that answers why the page was opened, and a glass card with what is behind it. */
-export const Top = ({ label, figure, tag, line, children }) => html`<section class="top" aria-label=${label}>
-  <div class="top-text"><h2>${label}</h2><p class="hero-figure num" aria-live="polite">${figure}</p>
-    ${(tag || line) && html`<p class="hero-line">${tag && html`<${Tag} ...${tag} />`}${line && html`<span>${line}</span>`}</p>`}</div>
-  ${children && html`<div class="goes">${children}</div>`}</section>`;
-
 export const Tag = ({ tone, text }) => html`<span class=${`mood ${tone}`}><${Icon} name=${tone === 'track' ? 'check' : 'alert'} size="16" />${text}</span>`;
 
 /** Amounts side by side in a glass card. parts: [name, colour or null, amount, note, onClick] */

@@ -6,6 +6,7 @@ import { addDays, addMonths, daysBetween } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
 import { noticeGroups, noticesFor } from './notices.js';
 import { Reminders } from './pages.js';
+import { BalanceChart } from './balance.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pick, picked } from './choices.js';
 import { amountDue, goalProgress, overview, paidTowards, purchase } from './money.js';
@@ -66,17 +67,17 @@ function Transaction({ app, draft: given = {} }) {
   const usual = editing || given.amount ? [] : usualExpenses(state);
   return html`
   ${added && html`<p class="added" role="status"><${Icon} name="check" size="18" />${added}</p>`}
-  ${usual.length > 0 && html`<div class="usual"><p>Add Again</p><div>${usual.map((t) => html`<button type="button" class="small" key=${t.id} onClick=${() => { setAdded(''); start({ type: 'expense', amount: t.amount, category_id: t.category_id, note: t.note, ...(t.account_id ? { account_id: t.account_id } : {}) }); }}>
+  ${usual.length > 0 && html`<div class="usual"><p>Add Again</p><div>${usual.map((t) => html`<button type="button" class="small" key=${t.id} onClick=${() => { setAdded(''); start({ again: true, type: 'expense', amount: t.amount, category_id: t.category_id, note: t.note, ...(t.account_id ? { account_id: t.account_id } : {}) }); }}>
     <span>${t.note || state.categories.find((c) => c.id === t.category_id)?.name || 'Expense'}</span><span class="num">${money(t.amount)}</span></button>`)}</div></div>`}
   <${Form} key=${round} again=${!editing && !given.amount && 'Save and Add Another'}
-    initial=${{ type: 'expense', date: state.today, account_id: usualAccount(state, 'expense'), ...draft, into_id: draft.type === 'income' && editing ? draft.account_id : usualAccount(state, 'income'), ...(draft.type === 'income' ? { account_id: usualAccount(state, 'expense') } : {}) }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
+    initial=${{ type: 'expense', date: state.today, account_id: usualAccount(state, 'expense'), ...draft, ...((editing || draft.again || !categories.length) && draft.category_id == null ? { category_id: 0 } : {}), into_id: draft.type === 'income' && editing ? draft.account_id : usualAccount(state, 'income'), ...(draft.type === 'income' ? { account_id: usualAccount(state, 'expense') } : {}) }} submit=${editing ? 'Save Changes' : 'Add Transaction'}
     fields=${[
       ...(draft.bill_due ? [] : [{ name: 'type', label: 'Type', kind: 'choice', options: [['expense', 'Expense'], ['income', 'Income']] }]),
       { name: 'amount', label: 'Amount', kind: 'money', required: true, big: true, first: !editing, note: (v) => !editing && leaves(state, v), warn: (_, v) => (draft.bill_due ? '' : transactionWarning(state, app.view, v, before)) },
-      { name: 'category_id', label: 'Category', kind: 'select', quiet: true, numeric: true, options: [['', 'No category'], ...categories.map((c) => {
+      { name: 'category_id', label: 'Category', kind: 'select', required: true, missing: 'Choose a category, or No category.', numeric: true, placeholder: 'Choose a category', options: [...categories.map((c) => {
         const { cycle_plan: plan, left } = app.view.categories.find((x) => x.id === c.id) ?? {};
         return [c.id, plan > 0 ? `${c.name}, ${money(Math.abs(left))} ${left < 0 ? 'over' : 'left'}` : c.name];
-      })], show: (v) => v.type !== 'income' && !draft.bill_due },
+      }), [0, 'No category']], show: (v) => v.type !== 'income' && !draft.bill_due },
       { name: 'date', label: 'Date', kind: 'date', required: true, latest: state.today, check: (value) => (value === before?.date ? '' : notFuture(state.today, 'Add upcoming payments under Bills.')(value)),
         quick: [[state.today, 'Today'], [addDays(state.today, -1), 'Yesterday']] },
       // Income can't arrive on a credit card, so each type has its own list.
@@ -87,7 +88,7 @@ function Transaction({ app, draft: given = {} }) {
     onSubmit=${async ({ into_id: into, ...v }, more) => {
       const income = (v.type ?? draft.type) === 'income';
       const text = await app.act(editing ? 'Changes saved' : (view) => `${income ? 'Income' : 'Expense'} added. ${leftToSpend(view)}`, editing ? 'PUT' : 'POST', `transactions${editing ? `/${draft.id}` : ''}`,
-        { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v, ...(into === undefined ? {} : { account_id: into }) }, { keep: more, then: income && !editing ? splitNext(v.amount) : undefined });
+        { type: draft.type ?? 'expense', category_id: draft.category_id ?? null, ...v, ...(v.category_id === 0 ? { category_id: null } : {}), ...(into === undefined ? {} : { account_id: into }) }, { keep: more, then: income && !editing ? splitNext(v.amount) : undefined });
       if (more) { openSheet.clean(); setAdded(text); start({ type: v.type, date: v.date }); }
     }}
     remove=${editing && {
@@ -340,7 +341,8 @@ const Working = ({ app }) => {
     ${!short && html`<p class="hint">Spread over ${view.days} ${view.days === 1 ? 'day' : 'days'}, that is ${money(Math.floor(view.per_day / 100) * 100)} a day.</p>`}
     ${view.accounts.some((a) => a.use === 'everyday') && html`<h2>What is in your balance</h2>
       <${Facts} facts=${[...view.accounts.filter((a) => a.use === 'everyday').map((a) => [a.name, money(a.balance)]), ...(view.loose ? [['Not in an account', money(view.loose)]] : [])]} />
-      <p class="hint">Savings accounts are never counted as money to spend.</p>`}`;
+      <p class="hint">Savings accounts are never counted as money to spend.</p>`}
+    <h2>Your balance until payday</h2><${BalanceChart} state=${app.state} view=${view} />`;
 };
 
 /** Type a price to see what buying it today would leave. Nothing is saved until it's added. */

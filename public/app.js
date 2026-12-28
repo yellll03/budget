@@ -3,12 +3,12 @@ import { html, useCallback, useEffect, useMemo, useRef, useState } from './react
 import { Guard, Icon, api, openSheet } from './ui.js';
 import { Mark, TossedWordmark, Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome, resetCode } from './account.js';
-import { Assistant, Budget, Goals, Home, Profile, isNew } from './pages.js';
+import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
 import { Accounts, canTransfer } from './accounts-page.js';
 import { Calendar } from './calendar.js';
 import { JarPage } from './jar.js';
 import { OpenSheet } from './sheets.js';
-import { budgetMood, overview } from './money.js';
+import { overview } from './money.js';
 import { lookAhead } from './calendar-data.js';
 import { keepOn } from './reminders.js';
 import { markSeen, noticesFor, seenBy } from './notices.js';
@@ -261,7 +261,7 @@ function App() {
       <button type="button" class="collapse" aria-expanded=${!slim} onClick=${collapse}><${Icon} name="menu" /><span>${slim ? 'Expand menu' : 'Collapse menu'}</span></button>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
     </header>
-    <main id="main" class=${page === 'home' && !isNew(app) ? `sky ${budgetMood(view)}` : ''}>
+    <main id="main">
       <div class=${`page-head ${page}`}>
         <div class="head-inner">
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>

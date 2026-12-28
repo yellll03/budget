@@ -29,7 +29,7 @@
 }
 * { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; overflow-y: scroll; } /* the scrollbar keeps its place, so nothing shifts between short and long pages */
-body { margin: 0; background: var(--page); color: var(--ink); font: 400 1rem/1.5 Commissioner, system-ui, sans-serif; overflow-wrap: break-word; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 var(--t4)/1.5 Commissioner, system-ui, sans-serif; overflow-wrap: break-word; }
 h1, h2, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 fieldset { border: 0; }
@@ -162,29 +162,24 @@ main#main { width: 100%; }
 i.bills { background: var(--brand); } i.savings { background: #75645c; } i.safe { background: var(--gold); }
 
 /* Home */
-.home-cards { display: grid; gap: 16px; margin-top: 16px; }
-.home-cards > section { margin: 0; background: var(--white); border-radius: 16px; padding: 16px 24px 24px; }
+.home { display: grid; gap: 16px; }
+.home > * { margin: 0; min-width: 0; } .home > section { background: var(--white); border-radius: 16px; padding: 16px 24px 24px; }
 .figure { font-size: clamp(2.25rem, 2rem + 1vw, 2.75rem); font-weight: 750; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere; }
-/* The top of Home runs edge to edge, up behind the greeting. Its colour says how the budget is doing, and so do the words. */
-.sky { --sky: linear-gradient(#fbe3a4, #fdf0cc 60%, #fff8e6); }
-.sky.tight { --sky: linear-gradient(#fbd0a6, #fde2c4 60%, #fff1e1); }
-.sky.short { --sky: linear-gradient(#f6c9c9, #fbdedb 60%, #fdeeec); }
-.sky .page-head { position: relative; z-index: 1; }
-.sky .page-head :is(p, .link) { color: var(--ink); }
-.sky .page-head button:hover, .cover:hover, .hero .link:hover, .pockets button:hover { background: rgb(255 255 255 / .55); }
-.sky .bell b { box-shadow: none; }
-.hero, .content > section.hero:first-child { margin: -240px calc(-1 * var(--gutter)) 0; }
-.hero { position: relative; padding: 248px var(--gutter) 52px; background: var(--sky); overflow: hidden; }
-.hero-title { display: flex; align-items: center; gap: 4px; }
-.hero h2 { font-size: var(--t5); font-weight: 500; }
 .cover { border: 0; background: none; color: inherit; }
 .hero-figure { font-size: clamp(3rem, 2.2rem + 3.4vw, 4.5rem); font-weight: 750; letter-spacing: -.035em; line-height: 1; overflow-wrap: anywhere; }
-.hero-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
+.spend-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
 .mood { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 8px; border-radius: 99px; background: var(--white); color: var(--good); font-size: var(--t2); font-weight: 650; }
-.tight .mood { color: var(--amber-ink); } .short .mood { color: var(--error); }
 .hero-ask { margin: 8px 0 16px; max-width: 420px; }
-/* The balance line reaches the right edge: what comes next is still open */
-.balance { margin: 24px calc(-1 * var(--gutter)) 0; }
+.spend h2 { font-size: var(--t5); font-weight: 500; margin: 0; }
+.spend-head { display: flex; align-items: center; gap: 4px; } .spend-head .link { margin-left: auto; }
+.spend .hero-figure { font-size: clamp(2.75rem, 2.2rem + 2vw, 3.5rem); }
+.spend-line { margin-top: 8px; color: var(--muted); } .spend .mood { background: var(--page); }
+.spend-from { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 16px -12px -8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.spend-from button { flex: 1 1 88px; min-width: max-content; min-height: 0; display: grid; gap: 0; padding: 8px 12px; border: 0; border-radius: 12px; background: none; text-align: left; font-weight: 400; line-height: 1.35; }
+.spend-from button:hover, .cover:hover { background: var(--page); }
+.spend-from small { color: var(--muted); } .spend-from strong { white-space: nowrap; font-size: var(--t6); font-weight: 700; letter-spacing: -.01em; }
+/* The balance until payday, in See how */
+.balance { margin: 0; } .balance .plot { overflow: hidden; }
 .plot { position: relative; height: 136px; margin-top: 16px; }
 .plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .plot path { fill: none; stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -195,15 +190,9 @@ i.bills { background: var(--brand); } i.savings { background: #75645c; } i.safe 
 .plot .bill-dot, .today-coin { position: absolute; translate: -50% -50%; }
 .today-coin { width: 40px; height: 40px; border-radius: 50%; box-shadow: 0 2px 8px rgb(66 10 25 / .3); }
 .today-coin svg { display: block; margin: -1px; width: 42px; height: 42px; } .today-coin .coin path { stroke-width: 10; vector-effect: none; }
-.balance figcaption { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px var(--gutter) 0; font-size: var(--t2); }
+.balance figcaption { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0 0; font-size: var(--t2); }
 .balance strong { font-weight: 650; }
 .bill-key { display: inline-flex; align-items: center; gap: 8px; }
-/* A layer of glass over it: where the balance goes */
-.goes { margin-top: 20px; padding: 12px 8px 8px; border: 1px solid var(--white); border-radius: 16px; background: rgb(255 255 255 / .66); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-.goes-head { display: flex; align-items: center; justify-content: space-between; gap: 0 16px; padding-inline: 16px; }
-.goes h3 { margin: 0; font-size: var(--t4); font-weight: 650; }
-.goes .link { flex: none; margin: 0; padding-inline: 0; min-height: 32px; font-size: var(--t3); }
-.goes .stack-bar { height: 16px; margin: 8px 16px; }
 .pockets { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .pockets > :is(button, div) { line-height: 1.35; flex: 1 1 130px; min-width: max-content; padding: 8px 16px; }
 .pockets button { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; border: 0; min-height: 0; background: none; border-radius: 12px; text-align: left; font-weight: 400; }
@@ -211,39 +200,15 @@ i.bills { background: var(--brand); } i.savings { background: #75645c; } i.safe 
 .pockets small i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .pockets strong { display: block; white-space: nowrap; font-size: var(--t6); font-weight: 700; letter-spacing: -.01em; }
 i.cards { background: #2f2a2c; }
-/* Every other page starts in the same light, fading into the page */
-html:has(#main:not(.sky)) { background: linear-gradient(#fdebc2, var(--page) 340px) no-repeat var(--page); }
-html:has(#main:not(.sky)) body { background: none; }
-.top { display: grid; gap: 16px; margin: 8px 0 16px; }
-.goals-page > .top { margin: 8px 0 0; }
-.content .top { background: none; padding: 0; }
-.top h2 { font-size: var(--t5); font-weight: 500; }
-.top .hero-figure { font-size: clamp(2.5rem, 2rem + 2.2vw, 3.5rem); margin-top: 4px; }
-.top .hero-line { margin-top: 12px; }
-.top .goes { margin: 0; align-self: center; }
+/* Every page starts in the same soft light, fading into the page. The cards on it stay white. */
+html:has(#main) { background: linear-gradient(#fdebc2, var(--page) 340px) no-repeat var(--page); }
+html:has(#main) body { background: none; }
 .mood.track { color: var(--good); } .mood.tight { color: var(--amber-ink); } .mood.short { color: var(--error); }
 
 .pockets .note { color: var(--muted); }
-.goes-text { padding: 4px 16px 8px; } .goes-text p { margin: 4px 0 0; max-width: 480px; } .goes-text .buttons { margin-top: 12px; }
-.goes-note { padding: 4px 16px 8px; font-size: var(--t2); color: var(--muted); }
-.goes-meter { padding: 12px 16px 8px; } .goes-meter .meter { height: 12px; border-radius: 6px; }
-/* Bills on the way to payday */
-.bill-line { padding: 48px 24px 0; }
-.track-line { position: relative; height: 3px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--brand) 0 3px, transparent 3px 9px); }
-.spot { position: absolute; top: 50%; }
-.spot .bill-dot { position: absolute; translate: -50% -50%; width: 14px; height: 14px; }
-.spot.late .bill-dot { border-color: var(--error); background: var(--error); }
-.spot b { position: absolute; translate: -50% 0; white-space: nowrap; text-align: center; font-size: var(--t2); font-weight: 500; line-height: 1.25; }
-.spot b { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
-.spot b span { display: block; font-weight: 700; }
-.spot.above b { bottom: 14px; } .spot.below b { top: 14px; } .spot.bare b { display: none; }
-.spot.from b { translate: -8px 0; text-align: left; } .spot.to b { translate: calc(-100% + 8px) 0; text-align: right; }
-.bill-line p { display: flex; justify-content: space-between; margin-top: 56px; font-size: var(--t2); color: var(--muted); }
 .month-sum { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 4px 0 12px; color: var(--muted); }
 .month-sum span { display: inline-flex; align-items: center; gap: 8px; } .month-sum strong { color: var(--ink); }
 .month-sum .chip { width: 10px; height: 10px; padding: 0; } .month-sum .chip.income { background: #2f8a63; }
-/* The shortcuts sit half on the scene, half on the page */
-.hero + .shortcuts { position: relative; margin-top: -28px; }
 .shortcuts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .shortcuts button { border: 0; border-radius: 16px; min-height: 56px; box-shadow: 0 1px 2px rgb(42 28 30 / .1), 0 6px 16px -8px rgb(42 28 30 / .3); padding: 8px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: var(--t3); }
 .shortcuts .icon { color: var(--brand); }
@@ -350,8 +315,8 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .goals-page { display: grid; gap: 16px; }
 .goals-page > * { margin: 0; }
 .goals-page .activity { background: var(--white); border-radius: 16px; padding: 16px 24px 24px; }
-.goal-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; }
-.goal-list article { display: grid; gap: 18px; align-content: start; }
+.goal-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: stretch; }
+.goal-list article { display: flex; flex-direction: column; gap: 18px; } .goal-list article > .buttons { margin-top: auto; }
 .goal-top { display: flex; align-items: center; gap: 12px; }
 .goal-top .icon-button { border: 0; margin-right: -12px; color: var(--muted); background: none; }
 .goal-figure { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--muted); margin-bottom: 8px; }
@@ -359,11 +324,14 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 .goal-list .buttons { gap: 4px; }
 .goal-list .quiet-link { border-color: transparent; background: none; color: var(--muted); font-weight: 500; }
 .goal-list .quiet-link:hover { color: var(--ink); background: var(--gold-soft); }
-.set-aside { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 12px 16px 16px; }
-.set-aside h3 { font-size: var(--t5); } .set-aside p { color: var(--muted); font-size: var(--t3); }
+.total-saved { display: grid; gap: 16px 40px; align-items: center; background: var(--white); border-radius: 16px; padding: 16px 24px 20px; }
+.total-saved h2 { font-size: var(--t4); font-weight: 500; margin: 0; color: var(--muted); } .so-far p, .to-save { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.so-far p { margin-bottom: 8px; color: var(--muted); } .so-far b { color: var(--ink); } .so-far .meter { height: 10px; border-radius: 5px; }
+.to-save small { display: block; color: var(--muted); } .to-save button { flex: none; }
+@container page (min-width: 900px) { .total-saved { grid-template-columns: auto minmax(0, 1fr) auto; } .to-save { padding-left: 32px; border-left: 1px solid var(--line); } }
 .goal-list .meter { height: 10px; border-radius: 5px; }
 .goal-plan { font-size: var(--t3); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-.goal-plan .link { min-height: 28px; padding: 2px 0; }
+.catch-up { flex-basis: 100%; color: var(--muted); } .goal-plan .link { min-height: 28px; padding: 2px 0; }
 .reached { display: flex; gap: 8px; align-items: center; color: var(--good); font-weight: 600; }
 .forecast { background: var(--good-soft); border-radius: var(--radius); padding: 11px 14px; font-size: var(--t3); }
 .forecast.behind { background: var(--amber-soft); }
@@ -703,6 +671,9 @@ input::-ms-reveal, input::-ms-clear { display: none; } /* Edge adds its own eye 
 .settings .deletes .badge { background: var(--danger-soft); color: var(--error); }
 .settings button.deletes:hover { background: var(--danger-soft); }
 .split aside { display: grid; gap: 16px; }
+.plan-tab .budget-tab { align-items: stretch; } .plan-tab .budget-tab > * { align-content: stretch; }
+.home > .net { display: flex; flex-direction: column; } .home > .net > .key { margin-top: auto; }
+.home > .net > .stack-bar { height: 14px; }
 /* A bar split by amount, with its key: net savings, and where a month's money goes */
 .stack-bar { display: flex; gap: 3px; height: 12px; margin-block: 18px 12px; }
 .stack-bar.tall { height: 20px; margin-block: 6px 18px; }
@@ -720,41 +691,28 @@ i.brand { background: var(--brand); } i.gold { background: var(--gold); }
 .budget-tab, .budget-tab > * { display: grid; gap: 16px; align-content: start; }
 .budget-tab > * > * { margin: 0; } .budget-tab .groups > section { margin: 0; }
 .budget-tab > div > button { justify-self: start; }
-.lead-card { display: grid; gap: 12px; }
-.lead-card h2 { font-size: var(--t5); font-weight: 500; }
-.lead-card .hero-figure { font-size: clamp(2.5rem, 2rem + 1.6vw, 3.25rem); margin-top: 4px; }
-.lead-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
-.lead-card .mood { background: var(--page); }
-.lead-card .bill-line { padding: 44px 0 0; }
-.pace { padding-top: 4px; }
-.pace-bar { position: relative; } .pace-bar .meter { height: 14px; border-radius: 7px; }
-.pace-today { position: absolute; top: -5px; bottom: -5px; width: 3px; border-radius: 2px; background: var(--ink); translate: -50% 0; box-shadow: 0 0 0 2px var(--white); }
-.pace p { position: relative; height: 22px; margin-top: 8px; font-size: var(--t2); color: var(--muted); }
-.pace p span { position: absolute; translate: -50% 0; white-space: nowrap; } .pace p .from { translate: 0 0; } .pace p .to { translate: -100% 0; }
+.plan-tab { display: grid; gap: 16px; } .plan-tab > * { margin: 0; }
+.allocation .stack-bar { height: 20px; margin: 8px 0; } .allocation .pockets { margin: 0 -16px; } .allocation .hint { margin-top: 8px; }
+.pockets .note b { font-weight: 600; }
 .envelopes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 4px 24px; }
-.envelopes button { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; width: calc(100% + 16px); margin-inline: -8px; padding: 10px 8px; border: 0; border-radius: 12px; background: none; text-align: left; font-weight: 400; }
+.envelopes button { display: grid; gap: 4px; width: calc(100% + 16px); margin-inline: -8px; padding: 10px 8px; border: 0; border-radius: 12px; background: none; text-align: left; font-weight: 400; }
 .envelopes button:hover { background: var(--page); }
-.envelopes .badge { grid-row: 1 / 4; }
 .envelopes .line { display: flex; justify-content: space-between; gap: 12px; } .envelopes strong { font-weight: 650; }
-.envelopes .meter { grid-column: 2; }
 .no-budget { margin-top: 16px; } .no-budget:first-of-type { margin-top: 8px; }
 .no-budget p { font-size: var(--t2); color: var(--muted); }
 .no-budget ul { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .no-budget .num { color: var(--muted); font-weight: 500; }
 .no-category { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.budget-tab aside .stack-bar { height: 16px; margin: 4px 0 8px; }
-.shares li { display: flex; } .shares button, .plain-shares li { display: flex; align-items: center; gap: 10px; width: calc(100% + 16px); margin-inline: -8px; padding: 8px; border: 0; border-radius: 12px; background: none; text-align: left; font-weight: 400; min-height: 0; }
-.shares button:hover { background: var(--page); }
-.shares i { width: 10px; height: 10px; border-radius: 3px; flex: none; } .shares small { display: block; } .shares .icon { color: var(--muted); flex: none; }
-.shares strong { font-weight: 650; }
-.paid-sum { margin-bottom: 8px; color: var(--muted); } .paid-sum strong, .next-in strong { font-size: var(--t6); font-weight: 700; color: var(--ink); }
+.next-in strong { font-size: var(--t6); font-weight: 700; color: var(--ink); }
 .budget-tab aside .facts { margin-top: 12px; } .budget-tab aside :is(.hint, .buttons) { margin-top: 12px; }
 .section-head .ready { min-height: 0; padding: 0; font-size: var(--t2); }
 
 /* Accounts */
-.accounts-page { display: grid; gap: 16px; } .accounts-page > * { margin: 0; }
+.accounts-page { display: grid; gap: 16px; } .accounts-page > *, .wallet > * { margin: 0; } .wallet { display: grid; gap: 16px; align-content: start; }
+.after-bills .figure { font-size: 2.25rem; } .after-bills .lead { color: var(--muted); } .after-bills .stack-bar { margin-block: 14px 8px; }
+.after-bills .key button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; font-weight: 400; text-align: left; min-height: 36px; border-radius: 8px; } .after-bills .key li:has(button) { padding: 0; } .after-bills .key button:hover .grow { text-decoration: underline; }
 .accounts-page section { background: var(--white); border-radius: 16px; padding: 16px 24px 24px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 226px), 1fr)); gap: 14px 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr)); gap: 14px 16px; }
 .cards > li { max-width: 330px; }
 /* A rubber stamp in place of the Pay button */
 .paid-stamp { flex: none; padding: 3px 9px 2px; border: 2px solid var(--good); border-radius: 5px; outline: 1px solid var(--good); outline-offset: 2px; color: var(--good); font-size: var(--t2); font-weight: 800; letter-spacing: .1em; line-height: 1.2; text-transform: uppercase; transform: rotate(-9deg); margin-inline: 4px 6px; }
@@ -831,7 +789,7 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 .card-button:is(:hover, :active) { background: none; }
 .card-button:hover { transform: translateY(-2px); }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding-left: 4px; }
-.cards .off .card-face { filter: grayscale(.85); opacity: .62; box-shadow: none; }
+.cards .off .card-face { --card: #6b6467; --shine: rgb(255 255 255 / .06); box-shadow: none; }
 .sheet .card-face { margin-inline: auto; }
 .switch { flex: none; width: 60px; min-height: 44px; margin-right: -4px; padding: 7px 4px; border: 0; background: none; }
 .switch:hover, .switch:active { background: none; }
@@ -855,9 +813,11 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 /* How pages fill the space. These follow the width left for the page, not the window,
    so they still fit in a narrow window or beside a browser side panel. */
 @container page (max-width: 799px) { .assistant-page aside { order: 2; } }
-@container page (min-width: 620px) { .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container page (min-width: 620px) { .home { grid-template-columns: repeat(2, minmax(0, 1fr)); } .home > :is(.spend, .shortcuts, .setup-bar) { grid-column: 1 / -1; } }
 @container page (min-width: 800px) {
-  .budget-tab { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); }
+  /* One grid for every page: the work takes two parts, what sums it up takes the third, so edges line up from page to page */
+  .budget-tab, .accounts-page { grid-template-columns: repeat(3, minmax(0, 1fr)); } .budget-tab > :first-child { grid-column: span 2; }
+  .accounts-page { grid-template-rows: auto 1fr; align-items: start; } .accounts-page > .wallet { grid-column: 1 / 3; grid-row: 1 / 3; } .accounts-page > :is(.after-bills, .transfers) { grid-column: 3; }
   .frame .split.even, .settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* Account sits over This Device beside Budget, so both columns end together */
   .settings { grid-template-areas: 'account budget' 'device budget' 'data data' 'out out'; }
@@ -886,28 +846,27 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .reply { max-width: 720px; }
 }
 @container page (min-width: 700px) {
-  .top:has(> .goes) { grid-template-columns: minmax(290px, .62fr) minmax(0, 1fr); align-items: center; gap: 32px; }
-  .hero-main { display: grid; grid-template-columns: minmax(290px, .62fr) minmax(0, 1fr); align-items: center; gap: 32px; }
   .balance { margin: 0 calc(-1 * var(--gutter)) 0 0; } .plot { margin-top: 0; }
 }
 @container page (min-width: 1000px) {
-  .home-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .home-cards:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@container page (min-width: 1240px) { .home-cards:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container page (min-width: 860px) {
+  .home { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .home:has(> .net) > :is(.spend, .shortcuts) { grid-column: 1 / 8; } .home > .shortcuts { grid-row: 2; } .home > .net { grid-column: 8 / -1; grid-row: 1 / 3; }
+  .home > .setup-bar { grid-row: 3; } .home > .next { grid-column: 1 / 8; } .home > .spending { grid-column: 8 / -1; } .home > .goals { grid-column: 1 / -1; }
+}
+@container page (min-width: 1040px) { .home:has(> .net) > :is(.spend, .shortcuts) { grid-column: 1 / 9; } .home > .net { grid-column: 9 / -1; } .home > :is(.next, .spending, .goals) { grid-column: span 4; grid-row: 3; } .home:has(> .setup-bar) > :is(.next, .spending, .goals) { grid-row: 4; } }
+@container page (max-width: 480px) {
+  .spend-from, .allocation .pockets { gap: 0; }
+  .spend-from button, .allocation .pockets > button { flex: 1 1 0; min-width: max-content; padding-inline: 8px; } .spend-from { margin-inline: -8px; } .allocation .pockets { margin-inline: -8px; }
+  .spend-from strong, .allocation .pockets strong { font-size: var(--t5); }
+}
 @container page (max-width: 960px) {
-  .home-cards > section { padding-inline: 16px; }
-  .home-cards .section-head { gap: 0 6px; }
-  .home-cards .row { gap: 10px; }
+  .home .section-head { gap: 0 6px; }
+  .home .row { gap: 10px; }
   .shortcuts button { padding: 8px 4px; gap: 6px; font-size: var(--t2); }
 }
-@container page (min-width: 1160px) {
-  .accounts-page { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .accounts-page > .hint { grid-column: 1 / -1; } .accounts-page .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .groups { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
-  .lead-card:has(> .pace, > .bill-line) { grid-template-columns: minmax(300px, .7fr) minmax(0, 1fr); align-items: center; gap: 40px; }
-  .groups > details { grid-column: 1 / -1; margin-top: 0; }
-  .day { padding: 6px 7px; }
-}
+@container page (min-width: 1160px) { .day { padding: 6px 7px; } }
 @container page (min-width: 1500px) {
   .calendar-page { grid-template-columns: minmax(0, 1fr) 400px; }
   .chip { font-size: var(--t1); }
@@ -962,7 +921,6 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 }
 /* No room for the title, its buttons and the bell on one line: the buttons go below, so the bell keeps its corner */
 @media (max-width: 839px) { .page-head .buttons { flex: 1 1 100%; order: 1; } }
-@container page (max-width: 699px) { .spot b { display: none; } .bill-line, .lead-card .bill-line { padding: 16px 0 0; } .bill-line p { margin-top: 12px; } }
 
 /* Phones */
 @media (max-width: 699px) {
@@ -970,9 +928,7 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .side { position: sticky; z-index: 3; height: auto; flex-direction: row; align-items: center; padding: max(8px, env(safe-area-inset-top, 0px)) 12px 8px 16px; gap: 4px; overflow: visible; }
   .side nav, .side .me span, .page-head .add { display: none; }
   .burger.icon-button { display: grid; border: 0; background: none; margin-left: -12px; }
-  .home-cards > section { padding: 14px 16px 18px; }
-  .goes { padding: 8px 4px 4px; } .goes-head { padding-inline: 12px; } .goes .stack-bar { margin-inline: 12px; }
-  .pockets { gap: 0; } .pockets > :is(button, div) { flex-basis: 28%; padding: 8px 12px; } .goes-text, .goes-meter, .goes-note { padding-inline: 12px; } .pockets strong { font-size: var(--t5); }
+  .pockets { gap: 0; } .pockets > :is(button, div) { flex-basis: 28%; padding: 8px 12px; } .pockets strong { font-size: var(--t5); }
   .plot { height: 112px; }
   .shortcuts { gap: 8px; }
   .shortcuts button { flex-direction: column; gap: 4px; min-height: 68px; padding: 8px 4px; font-size: var(--t1); }
@@ -995,7 +951,6 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .page-head h1 { font-size: var(--t6); }
   .content { padding-block: 16px 32px; }
   .notice, .content section, .goal-list article, .tx-list { padding-inline: 16px; }
-  .content .top, .content > .hero { padding-inline: 0; } .content > .hero { padding-inline: var(--gutter); }
   .page-head .buttons { gap: 8px; } .page-head .buttons button { padding-inline: 11px; font-size: var(--t2); white-space: nowrap; }
   .page-head.accounts .buttons .icon { display: none; }
   .sheet .buttons:has(> .again) { flex-wrap: nowrap; gap: 8px; } .sheet .buttons:has(> .again) button { padding-inline: 10px; font-size: var(--t2); white-space: nowrap; }
@@ -1044,3 +999,27 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 
 /* A percentage never breaks in two. */
 .line > .num { flex: none; white-space: nowrap; }
+@container page (max-width: 330px) { .spend .hero-figure { font-size: 2.25rem; } }
+
+/* Computers: smaller type and tighter cards, so a page fits a laptop screen. Phones and tablets keep the larger size for reading and tapping. */
+@media (min-width: 1000px) and (pointer: fine) {
+  :root { --t2: .8125rem; --t3: .875rem; --t4: .9375rem; --t5: 1rem; --t6: 1.1875rem; --t7: 1.5rem; --gutter: 20px; }
+  .page-head { padding-top: 14px; } .content { padding-top: 12px; }
+  .home > section, .page-width section, .goal-list article, .goals-page .activity, .accounts-page section, .tx-list, .assistant-page aside section, .month, .board, .agenda, .start, .jar-page section, .jar-start section { padding: 12px 20px 16px; }
+  .home, .plan-tab, .goals-page, .goal-list, .accounts-page, .wallet, .budget-tab, .budget-tab > *, .settings, .groups, .jar-page, .jar-top { gap: 14px; }
+  .spend .hero-figure, .total-saved .figure { font-size: 2.25rem; } .after-bills .figure { font-size: 2rem; } .net .figure, .jar-now .figure { font-size: 1.625rem; }
+  .spend-from { margin-top: 12px; } .shortcuts { gap: 14px; } .shortcuts button { min-height: 48px; }
+  .total-saved { padding: 12px 20px 14px; } .goal-list article { gap: 12px; }
+  .allocation .stack-bar { height: 16px; }
+  .chart li { min-height: 158px; }
+  .row { min-height: 52px; padding-block: 6px; } .settings section.signed-in { padding-block: 8px; } .settings > section { padding-bottom: 8px; }
+  .card-face { padding: 12px 14px 10px; } .card-chip { margin-top: 4px; width: 28px; height: 20px; }
+  .who { margin-bottom: 14px; } .who i { width: 52px; height: 52px; }
+}
+/* Phones: two small account cards side by side */
+@container page (max-width: 520px) {
+  .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); gap: 10px 12px; }
+  .cards .card-face { aspect-ratio: auto; min-height: 112px; padding: 12px; border-radius: 12px; } .cards .card-chip, .cards .card-top .icon { display: none; }
+  .cards .card-top strong { font-size: var(--t3); white-space: normal; line-height: 1.25; } .cards .card-foot small { line-height: 1.3; }
+}
+@container page (min-width: 860px) { .wallet .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cards > li, .cards .card-face { max-width: none; } }
