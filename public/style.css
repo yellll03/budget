@@ -175,7 +175,7 @@ i.bills { background: var(--brand); } i.savings { background: #75645c; } i.safe 
 .spend-head { display: flex; align-items: center; gap: 4px; } .spend-head .link { margin-left: auto; }
 .spend .hero-figure { font-size: clamp(2.75rem, 2.2rem + 2vw, 3.5rem); }
 .spend-line { margin-top: 8px; color: var(--muted); } .spend .mood { background: var(--page); }
-.spend-from { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 16px -12px -8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.spend-from { display: flex; flex-wrap: wrap; gap: 0 8px; --out: 12px; margin: 16px calc(-1 * var(--out)) -8px; padding-top: 8px; background: linear-gradient(var(--rule, var(--line)) 0 0) top / calc(100% - 2 * var(--out)) 1px no-repeat; }
 .spend-from > :is(button, div) { flex: 1 1 88px; min-width: max-content; min-height: 0; display: grid; gap: 0; padding: 8px 12px; border: 0; border-radius: 12px; background: none; text-align: left; font-weight: 400; line-height: 1.35; }
 .spend-from button:hover, .cover:hover { background: var(--page); }
 .spend-from small { color: var(--muted); } .spend-from strong { white-space: nowrap; font-size: var(--t6); font-weight: 700; letter-spacing: -.01em; }
@@ -846,7 +846,7 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 @container page (min-width: 1040px) { .home:has(> .net) > :is(.spend, .shortcuts) { grid-column: 1 / 9; } .home > .net { grid-column: 9 / -1; } .home > :is(.next, .spending, .goals) { grid-column: span 4; grid-row: 3; } .home:has(> .setup-bar) > :is(.next, .spending, .goals) { grid-row: 4; } }
 @container page (max-width: 480px) {
   .spend-from, .allocation .pockets { gap: 0; }
-  .spend-from > :is(button, div), .allocation .pockets > button { flex: 1 1 0; min-width: max-content; padding-inline: 8px; } .spend-from { margin-inline: -8px; } .allocation .pockets { margin-inline: -8px; }
+  .spend-from > :is(button, div), .allocation .pockets > button { flex: 1 1 0; min-width: max-content; padding-inline: 8px; } .spend-from { --out: 8px; } .allocation .pockets { margin-inline: -8px; }
   .spend-from strong, .allocation .pockets strong { font-size: var(--t5); }
 }
 @container page (max-width: 960px) {
@@ -908,7 +908,7 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .side .collapse + .me { margin-top: auto; }
 }
 /* No room for the title, its buttons and the bell on one line: the buttons go below, so the bell keeps its corner */
-@media (max-width: 839px) { .page-head .buttons { flex: 1 1 100%; order: 1; } }
+@media (max-width: 839px) { .page-head .buttons { flex: 1 1 100%; order: 1; } .page-head:is(.goals, .assistant) .buttons { flex: none; order: 0; } } /* one button fits beside the title */
 
 /* Phones */
 @media (max-width: 699px) {
@@ -956,7 +956,9 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .month .chip.done { background: #c7beb6; }
   .month .more { font-size: 0; }
   .month .legend .chip { width: 10px; height: 10px; }
-  .month-head { padding-inline: 6px; }
+  /* The month and its buttons share one line; everything around the days starts at the same edge */
+  .month-head { flex-wrap: nowrap; gap: 8px; } .month-head, .month-sum, .month .legend { padding-inline: 6px; } .month-head h2 { font-size: var(--t5); white-space: nowrap; } .month-sum { gap: 4px 16px; }
+  .month-head .buttons { flex: none; flex-wrap: nowrap; gap: 0; margin-right: -8px; } .month-head .buttons .small { padding-inline: 12px; margin-right: 4px; } .month-head .icon-button { width: 38px; border: 0; background: none; }
   .weekdays { text-align: center; }
   .weekdays span { padding: 0; }
   .day { min-height: 56px; padding: 3px 1px; align-items: center; }
@@ -975,13 +977,14 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 }
 /* A name keeps room for a whole word; what no longer fits beside it goes below */
 @media (max-width: 399px) { .row { flex-wrap: wrap; column-gap: 8px; } .row .grow { flex-basis: 84px; } }
-@media (max-width: 359px) { .row .grow { flex-basis: 120px; } .trio, .pair { grid-template-columns: minmax(0, 1fr); } .tabs button { font-size: var(--t2); padding-inline: 5px; } .toolbar .tabs button { font-size: var(--t2); padding-inline: 0; } .weekdays { font-size: var(--t1); } }
+@media (max-width: 389px) { .month-head h2 { font-size: var(--t4); } .month-sum { font-size: var(--t2); gap: 4px 12px; } .month-sum span { gap: 6px; } .month-head .icon-button { width: 34px; } }
+@media (max-width: 359px) { .month-head h2 { font-size: var(--t3); } .month-head .buttons .small { padding-inline: 8px; font-size: var(--t1); } .row .grow { flex-basis: 120px; } .trio, .pair { grid-template-columns: minmax(0, 1fr); } .tabs button { font-size: var(--t2); padding-inline: 5px; } .toolbar .tabs button { font-size: var(--t2); padding-inline: 0; } .weekdays { font-size: var(--t1); } }
 /* When the on-screen keyboard is up there's no room to spare: let the dock go */
 /* What you can spend is the one burgundy card on Home, so it is seen first. */
 :is(.home, .goals-page) > .spend { background: var(--brand); color: var(--white); }
 :is(.home, .goals-page) > .spend :is(.spend-line, .spend-from small, .hero-ask) { color: var(--on-brand); }
 :is(.home, .goals-page) > .spend .link { color: var(--white); }
-:is(.home, .goals-page) > .spend .spend-from { border-color: var(--on-brand-line); }
+:is(.home, .goals-page) > .spend .spend-from { --rule: var(--on-brand-line); }
 :is(.home, .goals-page) > .spend .spend-from button { color: inherit; }
 :is(.home, .goals-page) > .spend :is(.cover, .spend-from button):hover { background: var(--brand-deep); }
 :is(.home, .goals-page) > .spend .mood { background: var(--white); }
