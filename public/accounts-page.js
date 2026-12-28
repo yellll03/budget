@@ -277,21 +277,22 @@ export const canTransfer = (view) => {
   return sources > 1 || (sources === 1 && view.accounts.some((a) => isCredit(a) && a.owed > 0));
 };
 
-export function Transfer({ app, from: chosenFrom, to: chosenTo }) {
+export function Transfer({ app, from: chosenFrom, to: chosenTo, amount }) {
   const { state, view } = app;
   const by = (id) => view.accounts.find((a) => a.id === Number(id));
   // Money comes out of an account that holds some; it can go to any other, or pay a credit card.
   const sources = view.accounts.filter((a) => !isCredit(a)).sort((a, b) => (a.use === b.use ? 0 : a.use === 'everyday' ? -1 : 1));
   const places = [...sources, ...view.accounts.filter((a) => isCredit(a) && (a.owed > 0 || a.id === chosenTo))];
-  const paying = by(chosenTo);
+  const target = by(chosenTo);
+  const paying = isCredit(target) ? target : undefined;
   const from = by(chosenFrom) ?? sources.filter((a) => a.use === 'everyday').sort((a, b) => b.balance - a.balance).find((a) => a.id !== chosenTo) ?? sources[0];
-  const to = paying ?? places.find((a) => a.id !== from.id && a.use === 'savings') ?? places.find((a) => a.id !== from.id);
+  const to = target ?? places.find((a) => a.id !== from.id && a.use === 'savings') ?? places.find((a) => a.id !== from.id);
   if (!from || !to) {
     return html`<p>${paying ? `Add the account you pay ${paying.name} from first, such as your bank or e-wallet.` : 'Add another account first, so there is somewhere to move money to.'}</p>
       <div class="buttons"><button type="button" class="invert" onClick=${() => app.open('account')}>Add Account</button></div>`;
   }
   const optionsOf = (list) => list.map((a) => [a.id, isCredit(a) ? `${a.name}, ${money(a.owed)} owed` : described(a)]);
-  return html`<${Form} submit=${paying ? 'Record Payment' : 'Record Transfer'} initial=${{ from_id: from.id, to_id: to.id, amount: paying ? paying.owed : undefined, date: state.today }}
+  return html`<${Form} submit=${paying ? 'Record Payment' : 'Record Transfer'} initial=${{ from_id: from.id, to_id: to.id, amount: amount ?? paying?.owed, date: state.today }}
     fields=${[
       { name: 'from_id', label: paying ? 'Pay From' : 'From', kind: 'select', numeric: true, quiet: true, options: optionsOf(sources) },
       { name: 'to_id', label: paying ? 'Card' : 'To', kind: 'select', numeric: true, quiet: true, options: optionsOf(places), check: (value, v) => (String(value) === String(v.from_id) ? 'Choose a different account.' : '') },

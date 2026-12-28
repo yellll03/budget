@@ -1130,3 +1130,8 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 .small-sheet { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
 @media (max-width: 699px) { .sheet .buttons:has(> .again) button { white-space: normal; line-height: 1.2; } }
 @container page (max-width: 700px) { .chip .num { font-size: .6875rem; } }
+
+/* The assistant: choices under a reply */
+.picks { display: flex; flex-wrap: wrap; gap: 8px; } .picks button { font-weight: 500; border-color: var(--line); text-align: left; }
+.talk-end { scroll-margin-bottom: 120px; } .you { scroll-margin-top: 16px; }
+@media (max-width: 699px) { .talk-end { scroll-margin-bottom: calc(200px + var(--bottom)); } .you { scroll-margin-top: 80px; } .frame:has(.ask) .toast { bottom: calc(204px + var(--bottom)); } }

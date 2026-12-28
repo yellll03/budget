@@ -247,8 +247,8 @@ function Bills({ app }) {
     <p class="hint">Paying for an item in parts? <button type="button" class="link" onClick=${() => app.open('bill', { bill: { kind: 'installment' } })}>Add an installment</button></p>`;
 }
 
-const Move = ({ app, goal, direction }) => {
-  const wanted = Math.min(goal.still_to_save ?? 0, Math.max(0, app.view.cash));
+const Move = ({ app, goal, direction, amount }) => {
+  const wanted = Math.min(amount ?? goal.still_to_save ?? 0, Math.max(0, app.view.cash));
   const source = sourceFor(app.view, wanted);
   const there = app.view.accounts.find((a) => a.id === source);
   const start = Math.min(wanted, Math.max(0, there ? there.balance : wanted)); // never more than that account has
@@ -414,7 +414,7 @@ const SHEETS = {
   notices: [() => 'Notifications', Notices],
   account: [(p) => (p.account?.id ? `Edit ${p.account.name}` : 'Add Account'), AccountForm], 'check-balance': [() => 'Update Balance', CheckBalance],
   card: [(p, app) => app.view.accounts.find((a) => a.id === p.id)?.name ?? 'Account', CardDetails],
-  transfer: [(p, app) => (p.to ? `Pay ${app.view.accounts.find((a) => a.id === p.to)?.name}` : 'Transfer Between Accounts'), Transfer], 'transfer-done': [() => 'Transfer', TransferDone],
+  transfer: [(p, app) => { const to = app.view.accounts.find((a) => a.id === p.to); return to?.use === 'credit' ? `Pay ${to.name}` : 'Transfer Between Accounts'; }, Transfer], 'transfer-done': [() => 'Transfer', TransferDone],
   'choose-bill': [() => 'Pay a Bill', ChooseBill], 'choose-goal': [() => 'Set Aside Savings', ChooseGoal],
   working: [() => 'How This Is Calculated', Working], afford: [() => 'Can I Buy It?', Afford],
   jar: [() => 'Jar Settings', ({ app }) => html`<${JarForm} app=${app} jar=${app.view.jar} />`], 'jar-day': [(p) => fullDate(p.date), JarDay],
