@@ -31,7 +31,7 @@ function Loading() {
   return html`<div class="center"><${TossedWordmark} /><p role="status">${slow ? 'Still loading. Your connection may be slow.' : 'Loading your records'}</p></div>`;
 }
 
-/** The pages that have no place in the bar at the bottom of a phone. It opens from the top right corner and closes once a page is chosen. */
+/** The pages that have no place in the bar at the bottom of a phone. It opens from the top left corner and closes once a page is chosen. */
 function PhoneMenu({ children, onClose }) {
   const ref = useRef();
   useEffect(() => {
@@ -249,14 +249,17 @@ function App() {
   const fresh = notices.filter((n) => !old.has(n.key)).length;
   const showNotices = () => { app.open('notices', { fresh: notices.filter((n) => !old.has(n.key)).map((n) => n.key) }); markSeen(session.username, notices); setSeen((n) => n + 1); };
 
+  const bell = html`<button type="button" class="icon-button bell" aria-haspopup="dialog" aria-label=${fresh ? `Notifications, ${fresh} new` : 'Notifications'} title="Notifications" onClick=${showNotices}><${Icon} name="bell" size="22" />${fresh > 0 && html`<b class="num" aria-hidden="true">${fresh > 9 ? '9+' : fresh}</b>`}</button>`; // beside the page title, or in the top bar of a phone
+
   return html`<div class=${slim ? 'frame slim' : 'frame'}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
     <header class="side">
+      <button type="button" class="icon-button burger" aria-label="Menu" aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="burger" /></button>
       <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" /><${Mark} size="34" /></a>
       <nav aria-label="Main">${links}</nav>
       <button type="button" class="collapse" aria-expanded=${!slim} onClick=${collapse}><${Icon} name="menu" /><span>${slim ? 'Expand menu' : 'Collapse menu'}</span></button>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
-      <button type="button" class="icon-button burger" aria-label="Menu" aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="burger" /></button>
+      ${bell}
     </header>
     <main id="main">
       <div class=${`page-head ${page}`}>
@@ -264,7 +267,7 @@ function App() {
           <div class="head-text"><h1 ref=${heading} tabIndex="-1">${heads[page].title}</h1>${heads[page].text && html`<p>${heads[page].text}</p>`}</div>
           ${state.settings.sample === 1 && page === 'home' && html`<p class="sample">You are viewing sample data. <button type="button" class="link" onClick=${() => app.open('erase')}>Use my own data</button></p>`}
           ${actions && html`<div class="buttons">${actions}</div>`}
-          <button type="button" class="icon-button bell" aria-haspopup="dialog" aria-label=${fresh ? `Notifications, ${fresh} new` : 'Notifications'} title="Notifications" onClick=${showNotices}><${Icon} name="bell" size="22" />${fresh > 0 && html`<b class="num" aria-hidden="true">${fresh > 9 ? '9+' : fresh}</b>`}</button>
+          ${bell}
         </div>
       </div>
       <div class="content">

@@ -127,12 +127,20 @@ export const Tabs = ({ label, tabs, value, onChange }) => html`
 /** The open sheet's close function. The Back button uses it, so Back never leaves a form over another page. */
 export const openSheet = { close: null, clean: () => {} };
 
-export function Sheet({ title, onClose, children, small }) {
+/** `fly(dialog, back)` moves something from the page into a see-through window, and back again before it closes. */
+export function Sheet({ title, onClose, children, small, fly }) {
   const ref = useRef();
   const heading = useId();
   const dirty = useRef(false);
   const [leaving, setLeaving] = useState(false);
-  const close = () => (dirty.current ? setLeaving(true) : onClose());
+  const landing = useRef(false);
+  const shut = () => {
+    if (!fly) return onClose();
+    if (landing.current) return undefined;
+    landing.current = true;
+    return fly(ref.current, true).then(onClose);
+  };
+  const close = () => (dirty.current ? setLeaving(true) : shut());
   /** Escape answers an open question with the safe choice before it closes anything. */
   const escape = () => { const keep = ref.current.querySelector('[data-keep]'); if (keep) keep.click(); else close(); };
   useEffect(() => { openSheet.close = close; openSheet.clean = () => { dirty.current = false; }; return () => { openSheet.close = null; }; });
@@ -140,14 +148,15 @@ export function Sheet({ title, onClose, children, small }) {
     const dialog = ref.current;
     const opener = document.activeElement;
     dialog.showModal();
+    fly?.(dialog, false);
     dialog.querySelector('[data-first]')?.focus();
     return () => { dialog.close(); opener?.focus?.(); };
   }, []);
   return html`
-    <dialog ref=${ref} class=${small ? 'sheet small-sheet' : 'sheet'} aria-labelledby=${heading}
+    <dialog ref=${ref} class=${`sheet ${small ? 'small-sheet' : ''} ${fly ? 'floating' : ''}`} aria-labelledby=${heading}
       onCancel=${(event) => { if (event.target === ref.current) { event.preventDefault(); escape(); } }}
-      onMouseDown=${(event) => event.target === ref.current && close()}>
-      <div class="sheet-body" onInput=${() => { dirty.current = true; }}>
+      onMouseDown=${(event) => (event.target === ref.current || (fly && event.target.classList.contains('sheet-body'))) && close()}>
+      <div class="sheet-body" onInput=${() => { dirty.current = !fly; }}>
         <div class="sheet-head"><h2 id=${heading}>${title}</h2>
           <button type="button" class="icon-button" aria-label="Close" onClick=${close}><${Icon} name="close" /></button></div>
         ${leaving && html`<div class="confirm" role="alert"><p>You have unsaved changes.</p><div class="buttons">

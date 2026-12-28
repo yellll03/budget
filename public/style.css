@@ -121,7 +121,7 @@ button.row:hover .set { text-decoration: underline; text-underline-offset: 3px; 
 .me { margin-top: auto; }
 .me span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .me i { font-style: normal; font-weight: 700; width: 32px; height: 32px; border-radius: 50%; background: var(--gold); color: var(--ink); display: grid; place-items: center; flex: none; font-size: var(--t3); }
-.burger.icon-button, .dock { display: none; }
+:is(.burger, .side .bell).icon-button, .dock { display: none; }
 .phone-menu { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); overflow: hidden; }
 .phone-menu::backdrop { background: rgb(42 20 24 / .5); }
 .phone-menu > div { position: absolute; inset: auto 0 0; display: grid; gap: 4px; max-height: 88dvh; padding: 12px 12px calc(16px + var(--bottom)); background: var(--white); border-radius: 24px 24px 0 0; overflow-y: auto; animation: rise-in .18s ease-out; }
@@ -913,7 +913,7 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 /* Phones */
 @media (max-width: 699px) {
   .frame { display: block; padding-bottom: calc(72px + var(--bottom)); }
-  .side { position: sticky; z-index: 3; height: auto; flex-direction: row; align-items: center; padding: max(8px, env(safe-area-inset-top, 0px)) 12px 8px 16px; gap: 4px; overflow: visible; }
+  .side { position: sticky; z-index: 3; height: auto; flex-direction: row; align-items: center; padding: max(8px, env(safe-area-inset-top, 0px)) 8px 8px; gap: 4px; overflow: visible; }
   .side nav, .side .me span, .page-head .add { display: none; }
   .pockets { gap: 0; } .pockets > :is(button, div) { flex-basis: 28%; padding: 8px 12px; } .pockets strong { font-size: var(--t5); }
   .plot { height: 112px; }
@@ -923,7 +923,8 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
   .chart li > .num { font-size: var(--t1); }
   .chart small { width: calc(100% + 6px); font-size: var(--t1); }
   .side .wordmark { height: 22px; }
-  .side .me { display: none; } .burger.icon-button { display: grid; margin-left: auto; border: 0; background: none; }
+  /* The menu, Montra in the middle, then the bell */
+  .side .me, .page-head .bell { display: none; } .side :is(.burger, .bell).icon-button { display: grid; border: 0; background: none; } .side .brand { margin-inline: auto; }
   .parts button { grid-template-columns: minmax(0, 1fr) auto; }
   .parts span { grid-row: 1 / 3; }
   .parts strong, .parts small { text-align: right; }
@@ -1065,19 +1066,31 @@ button.jar-day:hover b { border-color: var(--gold-deep); }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .account-actions button { flex: 1 1 auto; padding-inline: 8px; font-size: var(--t2); white-space: nowrap; } .account-actions .icon { display: none; }
 .cycle-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--t2); } .cycle-line .link { flex: none; }
 
-/* Phones: accounts overlap like cards in a wallet. A covered card shows its top edge; the one in front shows all of it. */
-.stack { display: grid; } .stack li { position: relative; }
-.stack .card-button { border-radius: 14px; } .stack .card-button:hover { transform: none; }
-.stack .card-face { max-width: none; aspect-ratio: auto; height: 78px; padding: 11px 16px 0; border-radius: 14px; overflow: hidden; box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 -3px 10px rgb(42 28 30 / .22); transition: height .22s ease-out; }
-.stack li:not(.out) + li, .stack li.out + li { margin-top: -18px; } .stack li.out + li { margin-top: 6px; }
-.stack li:last-child:not(.out) .card-face { height: 62px; }
-.stack .card-top { display: grid; justify-content: start; justify-items: start; gap: 0; max-width: 60%; } .stack .card-top strong { max-width: 100%; }
-.stack .card-top small { color: var(--soft); font-size: var(--t2); } .stack .card-top small.soon { color: var(--on); font-weight: 700; }
-.stack .card-amount { position: absolute; top: 11px; right: 16px; margin: 0; text-align: right; } .stack .card-amount b { font-size: var(--t5); }
-.stack .card-chip { flex: none; margin-top: 14px; } .stack .card-end { margin-top: auto; padding-bottom: 12px; }
-.stack li:not(.out) :is(.card-chip, .card-end) { visibility: hidden; }
-.stack li.out .card-face { height: 168px; } .stack li.out .card-amount b { font-size: var(--t6); }
-.stack .off .card-face { --card: #6b6467; --shine: rgb(255 255 255 / .06); --on: #fff; --soft: rgb(255 255 255 / .84); }
-.stack .card-foot { gap: 8px; } .stack .card-foot .hint { margin: 0 0 0 auto; }
+/* Phones: accounts overlap like cards in a wallet. Tapping one lifts it out, and it floats in a window of its own. */
+.stack { display: grid; margin-bottom: 4px; } .stack li { position: relative; } .stack li + li { margin-top: -18px; }
+.stack .card-button { border-radius: 14px; -webkit-tap-highlight-color: transparent; } .stack .card-button:hover { transform: none; } .stack .lifted .card-face { opacity: 0; }
+:is(.stack, .lift) .card-face { position: relative; max-width: none; aspect-ratio: auto; height: 78px; padding: 11px 16px 0; border-radius: 14px; overflow: hidden; box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 -3px 10px rgb(42 28 30 / .22); }
+.stack li:last-child .card-face { height: 168px; }
+:is(.stack, .lift) .card-top { display: grid; justify-content: start; justify-items: start; gap: 0; max-width: 60%; } :is(.stack, .lift) .card-top strong { max-width: 100%; }
+:is(.stack, .lift) .card-top small { color: var(--soft); font-size: var(--t2); } :is(.stack, .lift) .card-top small.soon { color: var(--on); font-weight: 700; }
+:is(.stack, .lift) .card-amount { position: absolute; top: 11px; right: 16px; margin: 0; text-align: right; } :is(.stack, .lift) .card-amount b { font-size: var(--t5); }
+:is(.stack, .lift) .card-chip { flex: none; margin-top: 14px; } :is(.stack, .lift) .card-end { margin-top: auto; padding-bottom: 12px; }
+.stack li:not(:last-child) :is(.card-chip, .card-end) { visibility: hidden; }
+:is(.stack, .lift) .off .card-face, .lift.off .card-face { --card: #6b6467; --shine: rgb(255 255 255 / .06); --on: #fff; --soft: rgb(255 255 255 / .84); }
+
+.sheet.floating { width: 100vw; height: 100dvh; max-height: none; margin: 0; border-radius: 0; background: none; animation: none; overflow-x: hidden; }
+.floating::backdrop { background: rgb(42 20 24 / .62); animation: dim .25s ease-out; }
+.floating .sheet-body { min-height: 100%; align-content: center; gap: 18px; padding: 16px 16px calc(24px + var(--bottom)); }
+.floating .sheet-head { justify-content: flex-end; } .floating .sheet-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.floating .sheet-head .icon-button { margin: 0; border-radius: 50%; background: var(--white); }
+.lift { position: relative; z-index: 1; animation: float-card 3.4s ease-in-out .55s infinite alternate; }
+.lift .card-face { height: 196px; box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 22px 34px -14px rgb(0 0 0 / .6); } .lift .card-amount b { font-size: var(--t6); }
+.lift-panel { display: grid; gap: 14px; padding: 12px 16px 16px; border-radius: 20px; background: var(--white); animation: panel-in .3s ease-out .12s backwards; }
+.lift-panel .buttons { flex-wrap: nowrap; gap: 8px; } .lift-panel .buttons button { flex: 1 1 auto; padding-inline: 8px; font-size: var(--t2); white-space: nowrap; }
+.count-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.landing .lift-panel, .landing .sheet-head { opacity: 0; transition: opacity .15s; } .landing::backdrop { opacity: 0; transition: opacity .28s; }
+@keyframes float-card { to { transform: translateY(-8px) rotate(.6deg); } }
+@keyframes panel-in { from { opacity: 0; transform: translateY(28px); } }
+@keyframes dim { from { opacity: 0; } }
 .phone-menu .me small { display: block; color: var(--muted); font-size: var(--t2); font-weight: 400; line-height: 1.3; }
 @media (max-width: 359px) { .account-actions { gap: 6px; } .account-actions button { padding-inline: 5px; font-size: var(--t1); } }

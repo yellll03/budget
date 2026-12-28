@@ -1,6 +1,6 @@
 // Every form that opens over a page: adding, editing and paying.
 import { html, useEffect, useState } from './react.js';
-import { Badge, Facts, Form, GoesStays, Guard, Icon, ShareBar, Sheet, Statement, openSheet } from './ui.js';
+import { Badge, Facts, Form, GoesStays, Guard, Icon, ShareBar, Sheet, Statement, openSheet, usePhone } from './ui.js';
 import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } from './format.js';
 import { addDays, addMonths, daysBetween, readDays } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
@@ -11,7 +11,7 @@ import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pairFields, pairOf, pairStart, payAmount, payFields, payReady, payStart, pick, picked } from './choices.js';
 import { AutoPlan } from './autoplan-sheet.js';
 import { amountDue, goalProgress, overview, paidTowards, purchase } from './money.js';
-import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
+import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount, flyCard } from './accounts-page.js';
 import { afterDeleting, balanceUnknown, carried, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, sourceProblem, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
@@ -441,8 +441,9 @@ const Confirm = ({ app, text, yes, no, busy, run }) => html`<p>${text}</p>
   <${Form} danger fields=${[]} submit=${yes} busy=${busy} secondary=${html`<button type="button" class="link" onClick=${app.close}>${no}</button>`} onSubmit=${run} />`;
 
 export function OpenSheet({ app }) {
+  const phone = usePhone();
   if (!app.sheet) return null;
   const [name, props = {}] = app.sheet;
   const [title, Content] = SHEETS[name];
-  return html`<${Sheet} key=${name} small=${name === 'confirm' || name === 'erase'} title=${title(props, app)} onClose=${app.close}><${Guard}><${Content} app=${app} ...${props} /><//><//>`;
+  return html`<${Sheet} key=${name} small=${name === 'confirm' || name === 'erase'} fly=${phone && name === 'card' ? flyCard : undefined} title=${title(props, app)} onClose=${app.close}><${Guard}><${Content} app=${app} ...${props} /><//><//>`;
 }

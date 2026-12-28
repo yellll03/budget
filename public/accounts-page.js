@@ -61,7 +61,7 @@ function status(app, a) {
   return [goals.length ? `For ${goals.join(', ')}` : `Checked ${age === 0 ? 'today' : shortDate(a.checked)}`, ''];
 }
 
-const setCounted = (app, a) => app.act(`${a.name} ${a.counted ? 'left out of' : 'counted in'} your money after bills`, 'PUT', `accounts/${a.id}`, { counted: !a.counted }).catch((error) => app.say(error.message));
+const setCounted = (app, a, options) => app.act(`${a.name} ${a.counted ? 'left out of' : 'counted in'} your money after bills`, 'PUT', `accounts/${a.id}`, { counted: !a.counted }, options).catch((error) => app.say(error.message));
 
 function Account({ app, a }) {
   const [text, tone] = status(app, a);
@@ -78,18 +78,34 @@ function AccountLine({ app, a }) {
     <${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in money after bills`} onChange=${() => setCounted(app, a)} /></li>`;
 }
 
-/** On a phone the cards overlap like in a wallet. One is out in front; tapping another brings that one out. */
+/** What a card says under its name. */
+const CardNote = ({ app, a }) => { const [text, tone] = status(app, a); return html`<small class=${tone}>${!a.counted && !tone ? 'Not counted' : text}</small>`; };
+
+/** On a phone the cards overlap like in a wallet, with the last one in front. Tapping one lifts it out into its own window. */
 function Stack({ app, list }) {
-  const [chosen, setChosen] = useState(null);
-  const front = (list.find((a) => a.id === chosen) ?? list.at(-1)).id;
-  return html`<ul class="stack">${list.map((a) => {
-    const [text, tone] = status(app, a);
-    const out = a.id === front;
-    const details = () => app.open('card', { id: a.id });
-    return html`<li key=${a.id} class=${`${a.counted ? '' : 'off'} ${out ? 'out' : ''}`}>
-      <button type="button" class="card-button" aria-expanded=${out} onClick=${out ? details : () => setChosen(a.id)}><${CardFace} account=${a} holder=${holderName(app)} note=${html`<small class=${tone}>${!a.counted && !tone ? 'Not counted' : text}</small>`} /></button>
-      ${out && html`<div class="card-foot"><button type="button" class="link" aria-label=${`${a.name} details`} onClick=${details}>Details</button><span class="hint" aria-hidden="true">Count this</span><${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in money after bills`} onChange=${() => setCounted(app, a)} /></div>`}</li>`;
-  })}</ul>`;
+  const lifted = app.sheet?.[0] === 'card' ? app.sheet[1].id : null;
+  return html`<ul class="stack">${list.map((a) => html`<li key=${a.id} class=${`${a.counted ? '' : 'off'} ${a.id === lifted ? 'lifted' : ''}`}>
+    <button type="button" class="card-button" aria-haspopup="dialog" onClick=${() => app.open('card', { id: a.id })}><${CardFace} account=${a} holder=${holderName(app)} note=${html`<${CardNote} app=${app} a=${a} />`} /></button></li>`)}</ul>`;
+}
+
+/** Flies the tapped card from its place in the stack to the open window, or back to where it came from. */
+export function flyCard(dialog, back) {
+  const card = dialog.querySelector('.lift .card-face');
+  if (!card?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+  const home = document.querySelector('.stack .lifted .card-face')?.getBoundingClientRect();
+  if (back) dialog.classList.add('landing');
+  card.parentElement.getAnimations().forEach((float) => back && float.cancel()); // measured at rest
+  const now = card.getBoundingClientRect();
+  const scale = home ? home.width / now.width : 1; // it shrinks around its middle, so the top edges are lined up from there
+  const away = home ? `translate(${home.left + home.width / 2 - now.left - now.width / 2}px, ${home.top - now.top - (now.height * (1 - scale)) / 2}px) scale(${scale})` : 'translateY(60px)';
+  const hidden = home ? Math.max(0, now.height - home.height / scale) : 0;
+  const frames = [
+    { transform: away, clipPath: `inset(-60px -60px ${hidden || -60}px round 14px)`, opacity: home ? 1 : 0 },
+    { transform: 'translateY(-14px) rotate(-1.5deg)', clipPath: 'inset(-60px -60px -60px round 14px)', opacity: 1, offset: .72 },
+    { transform: 'none', clipPath: 'inset(-60px -60px -60px round 14px)', opacity: 1 },
+  ];
+  const flight = card.animate(back ? [frames[2], frames[0]] : frames, { duration: back ? 280 : 520, easing: back ? 'cubic-bezier(.4, 0, .2, 1)' : 'cubic-bezier(.2, .8, .3, 1)', fill: back ? 'forwards' : 'none' });
+  return flight.finished.catch(() => {});
 }
 
 /** What can be done with accounts. Wide screens show it beside the page title, phones on the first card. */
@@ -137,6 +153,7 @@ export function Accounts({ app }) {
 /** Everything about one account: its card, what happened on it, and what can be done with it. */
 export function CardDetails({ app, id }) {
   const { state, view } = app;
+  const phone = usePhone();
   const a = view.accounts.find((x) => x.id === id);
   if (!a) return null;
   const goalNamed = (goal) => state.goals.find((g) => g.id === goal)?.name ?? 'a goal';
@@ -151,17 +168,19 @@ export function CardDetails({ app, id }) {
     ['Next due date', a.due_day ? (a.due ? fullDate(a.due) : 'Nothing to pay') : 'Not set'],
   ] : a.for_goals > 0 ? [['Saved for goals', money(a.for_goals)], ['Not for a goal', money(a.free)]] : [];
   const others = view.accounts.some((x) => x.id !== id && !isCredit(x));
-  return html`<${CardFace} account=${a} holder=${holderName(app)} />
-    ${isCredit(a) && a.credit_limit > 0 && html`<${Meter} value=${a.owed} max=${a.credit_limit} label="Credit used" tone=${a.available < 0 ? 'over' : ''} />`}
+  const about = html`${isCredit(a) && a.credit_limit > 0 && html`<${Meter} value=${a.owed} max=${a.credit_limit} label="Credit used" tone=${a.available < 0 ? 'over' : ''} />`}
     <${Facts} facts=${facts} />
     <div class="buttons">${isCredit(a) ? a.owed > 0 && others && html`<button type="button" class="primary" onClick=${() => app.open('transfer', { to: id })}>Pay Card</button>`
         : others && html`<button type="button" class="primary" onClick=${() => app.open('transfer', { from: id })}>Transfer</button>`}
       <button type="button" onClick=${() => app.open('check-balance', { id })}>Update Balance</button>
       <button type="button" onClick=${() => app.open('account', { account: a })}>Edit</button></div>
     <div class="section-head"><h2>Recent Activity</h2>${state.transactions.some((t) => t.account_id === id) && html`<button type="button" class="link" onClick=${() => { app.close(); app.setShown(`a${id}`); app.go('budget', 'transactions'); }}>All transactions</button>`}</div>
-    ${history.length ? html`<ul class="rows">${history.slice(0, 6).map((h) => { const inner = html`<span class="grow"><strong>${h.name}</strong><small>${shortDate(h.date)}</small></span><span class=${`num ${h.amount > 0 ? 'in' : ''}`}>${h.amount > 0 ? '+' : ''}${money(h.amount)}</span>`;
+    ${history.length ? html`<ul class="rows">${history.slice(0, phone ? 3 : 6).map((h) => { const inner = html`<span class="grow"><strong>${h.name}</strong><small>${shortDate(h.date)}</small></span><span class=${`num ${h.amount > 0 ? 'in' : ''}`}>${h.amount > 0 ? '+' : ''}${money(h.amount)}</span>`;
       return html`<li key=${h.key}>${h.open ? html`<button type="button" class="row" onClick=${h.open}>${inner}</button>` : html`<span class="row">${inner}</span>`}</li>`; })}</ul>`
       : html`<p class="lead">Nothing recorded on this account yet.</p>`}`;
+  if (!phone) return html`<${CardFace} account=${a} holder=${holderName(app)} />${about}`;
+  return html`<div class=${`lift ${a.counted ? '' : 'off'}`}><${CardFace} account=${a} holder=${holderName(app)} note=${html`<${CardNote} app=${app} a=${a} />`} /></div>
+    <div class="lift-panel"><p class="count-line"><span>Count in money after bills</span><${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in money after bills`} onChange=${() => setCounted(app, a, { keep: true })} /></p>${about}</div>`;
 }
 
 /** The short version on Home. */
