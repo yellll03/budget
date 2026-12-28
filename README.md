@@ -19,6 +19,7 @@ There is nothing else to install. Press Ctrl+C in the terminal to stop the app.
 
     cash now      = opening balance + income received - expenses - money moved to savings
     safe to spend = cash now - unpaid bills due before your next income - savings still planned - credit card debt
+                    - what a coming payday will be short of for its own bills
 
 - **Bills** are set aside while unpaid. Paying one lowers cash and the amount set aside together, so safe-to-spend doesn't move.
 - **Paydays** follow days of the month (15 and 30, and so on; a short month uses its last day). Income set to be added by itself is recorded on its payday the next time anything opens the records, dated that payday. The person can say it is late or that the amount was different.

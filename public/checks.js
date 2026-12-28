@@ -1,11 +1,15 @@
 // Checks that need the person's own records. The first group stops a save (the server repeats those);
 // the second group only warns, because the person may well mean it.
+import { daysBetween } from './dates.js';
 import { money, parseMoney, shortDate } from './format.js';
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** True until the person has told Montra how much they have, or recorded any income. Nothing can be "too much" yet. */
 export const balanceUnknown = (state) => !state.settings.opening_cash && !state.moves.length && !state.transactions.some((t) => t.type === 'income');
+
+/** The line that explains money kept for a coming payday that can't cover its own bills. */
+export const carried = (view) => (view.carry > 0 ? [['bills', 'Kept for next payday’s bills', -view.carry]] : []);
 
 // ---------- Stops the save ----------
 
@@ -51,6 +55,8 @@ export function transactionWarning(state, view, values, before) {
   const twin = state.transactions.find((t) => t.id !== before?.id && !t.bill_due && t.type === type && t.amount === amount
     && t.date === values.date && (type === 'income' || (t.category_id ?? null) === category));
   if (twin) return `You already recorded ${money(amount)} on ${shortDate(values.date)}. Save this only if it is a separate transaction.`;
+  const added = type === 'income' && !before && state.transactions.find((t) => t.auto_on && Math.abs(daysBetween(t.date, values.date || state.today)) <= 4);
+  if (added) return `Montra already added ${money(added.amount)} for your ${added.note} on ${shortDate(added.date)}. Save this only if it is other money.`;
   if (type !== 'expense') return '';
 
   if (balanceUnknown(state)) return '';

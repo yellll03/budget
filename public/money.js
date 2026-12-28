@@ -2,7 +2,7 @@
 // Nothing in this file guesses, and the assistant only ever reads these results.
 // Amounts are whole centavos.
 
-import { addDays, addMonths, daysBetween, nextDate, readDays, startOfWeek } from './dates.js';
+import { addDays, addMonths, daysBetween, nextDate, nextPayday, readDays, startOfWeek } from './dates.js';
 
 const sum = (list, pick = (x) => x) => list.reduce((total, item) => total + pick(item), 0);
 const within = (date, period) => date >= period.start && date <= period.end;
@@ -218,6 +218,40 @@ export function accountBalances(state, cash, reserved) {
   };
 }
 
+// ---------- Paydays that can't pay for themselves ----------
+
+export const PAYS_A_MONTH = { weekly: 52 / 12, semimonthly: 2, monthly: 1 };
+export const JARS_A_MONTH = { day: 365 / 12, week: 52 / 12 };
+export const monthlyPlan = (category) => Math.round((category.plan ?? 0) * (category.plan_every === 'week' ? 52 / 12 : 1));
+
+/**
+ * What has to stay from this pay because a coming one is smaller than its bills. Rent on the 1st, for example,
+ * can be more than the pay of the 30th, so part of it must be kept on the 15th. Looks about a month past the next payday.
+ * With the automatic budget on, a coming pay must also cover its share of savings and everyday money.
+ */
+function carryFor(state, until, cycle) {
+  if (cycle.type === 'custom' || cycle.type === 'irregular') return 0;
+  const sources = state.income.filter((s) => s.next_date && PAYS_A_MONTH[s.repeats]);
+  const horizon = addDays(until, 36);
+  const pays = [];
+  for (const source of sources) for (let date = source.next_date; date <= horizon; date = nextPayday(source, date)) if (date > until) pays.push({ date, amount: source.amount });
+  const starts = [...new Set(pays.map((p) => p.date))].sort();
+  if (starts.length < 2) return 0;
+  const auto = Boolean(state.settings.preferences?.autoplan?.on);
+  const open = state.goals.filter((g) => g.jar_amount || savedIn(state, g.id) < g.target);
+  const monthly = auto ? sum(state.categories, monthlyPlan) + sum(open, (g) => (g.jar_amount ? g.jar_amount * JARS_A_MONTH[g.jar_every] : g.plan ?? 0)) : 0;
+  const bills = obligations(state, addDays(starts.at(-1), -1)).filter((item) => item.due > until);
+  let short = 0;
+  let most = 0;
+  for (let i = 0; i < starts.length - 1; i++) { // from one pay to the day before the next
+    const inside = (date) => date >= starts[i] && date < starts[i + 1];
+    const share = sources.length === 1 ? 1 / PAYS_A_MONTH[sources[0].repeats] : daysBetween(starts[i], starts[i + 1]) / (365 / 12);
+    short += sum(bills.filter((item) => inside(item.due)), (item) => item.left) + monthly * share - sum(pays.filter((p) => inside(p.date)), (p) => p.amount);
+    most = Math.max(most, short);
+  }
+  return Math.min(sum(bills, (item) => item.left), Math.ceil(most / 100) * 100);
+}
+
 // ---------- The whole picture ----------
 
 export function overview(state) {
@@ -238,7 +272,9 @@ export function overview(state) {
   const goals = state.goals.filter((goal) => !goal.jar_amount).map((goal) => goalProgress(state, goal, cycle));
   const toSave = sum(goals, (goal) => goal.still_to_save);
   const accounts = accountBalances(state, cash, reserved);
-  const safe = cash - reserved - toSave - Math.max(0, accounts.owed);
+  // Kept only from what there is: a coming shortage is planned for, but it doesn't make today short.
+  const carry = Math.min(carryFor(state, until, cycle), Math.max(0, cash - reserved - toSave - Math.max(0, accounts.owed)));
+  const safe = cash - reserved - carry - toSave - Math.max(0, accounts.owed);
   const days = Math.max(1, daysBetween(state.today, until) + 1);
 
   const everyday = inCycle.filter((t) => t.type === 'expense' && !t.bill_due);
@@ -253,7 +289,7 @@ export function overview(state) {
 
   return {
     ...accounts,
-    cycle, until, days, cash, reserved, to_save: toSave, safe,
+    cycle, until, days, cash, reserved, carry, to_save: toSave, safe,
     per_day: safe > 0 ? Math.floor(safe / days) : 0,
     received: total(inCycle, 'income'), spent: total(inCycle, 'expense'), protected_savings: protectedSavings,
     due, goals, jar, categories,

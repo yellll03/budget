@@ -10,7 +10,7 @@ import { NetSavings, Switch, accountName } from './accounts-page.js';
 import { GOAL_TYPES } from './choices.js';
 import { CURRENCY } from './account.js';
 import { payDaysText } from './choices.js';
-import { ANSWERS, mainIncome } from './autoplan.js';
+import { ANSWERS, autoPlan, mainIncome } from './autoplan.js';
 import { EAGER } from './autoplan-sheet.js';
 import { paysToCheck } from './notices.js';
 import { reminderStatus, turnOff, turnOn } from './reminders.js';
@@ -59,7 +59,7 @@ function Hero({ app }) {
   const tone = budgetMood(view);
   const { out } = balanceDays(state, view);
   const label = app.covered ? 'Show amounts' : 'Hide amounts';
-  const from = [['Balance', view.cash, 'View accounts', () => app.go('accounts')], ['For bills', view.reserved, 'View bills', () => app.go('budget', 'bills')], ['For savings', view.to_save, 'View goals', () => app.go('goals')],
+  const from = [['Balance', view.cash, 'View accounts', () => app.go('accounts')], ['For bills', view.reserved + view.carry, 'View bills', () => app.go('budget', 'bills')], ['For savings', view.to_save, 'View goals', () => app.go('goals')],
     ...(view.owed > 0 ? [['For cards', view.owed, 'View credit cards', () => app.go('accounts')]] : [])];
   return html`<section class="spend" aria-labelledby="safe">
     <div class="spend-head"><h2 id="safe">${short ? 'You are short by' : 'You can spend'}</h2>
@@ -183,9 +183,11 @@ function AutoBar({ app }) {
   const { autoplan } = app.state.settings.preferences;
   const main = mainIncome(app.state);
   if (!main) return null;
+  const plan = autoplan?.on ? autoPlan(app.state, app.view, autoplan) : null;
+  const wrong = plan?.problem ? `Paused. ${plan.problem}` : plan?.done && plan.goals.some((g) => g.id == null) ? 'All your goals are reached. Update this to keep saving.' : '';
   return html`<section class="auto-bar" aria-label="Automatic budget"><${Badge} icon="calendar" />
     <p class="grow"><strong>${autoplan?.on ? `Automatic budget: ${EAGER[autoplan.eager][0]}` : 'Let Montra plan each payday'}</strong>
-      <small>${autoplan?.on ? `Saves ${Math.round(ANSWERS.eager[autoplan.eager] * 100)}% after bills. Refreshed every payday.` : 'Bills first, then savings, then money for your lifestyle.'}</small></p>
+      <small class=${wrong ? 'soon' : ''}>${wrong || (autoplan?.on ? `Saves up to ${Math.round(ANSWERS.eager[autoplan.eager] * 100)}% after bills. Refreshed every payday.` : 'Bills first, then savings, then money for your lifestyle.')}</small></p>
     <button type="button" class=${autoplan?.on ? 'small' : 'small primary'} onClick=${() => app.open('autoplan')}>${autoplan?.on ? 'Change' : 'Plan It for Me'}</button></section>`;
 }
 
@@ -310,6 +312,14 @@ function Bills({ app }) {
       ${view.reserved > 0 && html`<p class="hint">What you still have to pay is already kept out of what you can spend.</p>`}<//>${cards.slice(1)}</aside></div>`;
 }
 
+/** Pay that is added by itself has nothing to record, only something to check when it has just come in. */
+function payButton(app, source) {
+  const entry = paysToCheck(app.state).find((t) => t.income_id === source.id);
+  if (entry) return html`<button type="button" class="small" aria-label=${`Check ${source.name}`} onClick=${() => app.open('pay-came', { entry })}>Check</button>`;
+  if (source.auto && source.next_date > app.state.today) return null;
+  return html`<button type="button" class="small" aria-label=${`Record ${source.name}`} onClick=${() => app.open('receive', { source })}>Record</button>`;
+}
+
 function Income({ app }) {
   const { state, view } = app;
   const received = state.transactions.filter((t) => t.type === 'income');
@@ -319,7 +329,7 @@ function Income({ app }) {
     <${Section} title="Income Sources">${state.income.length ? html`<ul class="rows">${state.income.map((s) => html`<li class="row" key=${s.id}><${Badge} icon="income" />
       <button type="button" class="plain grow" onClick=${() => app.open('income', { source: s })}><strong>${s.name}</strong><b class="sr">Edit</b>
         <small>${s.pay_days ? `Every ${payDaysText(s)}` : everyName[s.repeats]}${s.next_date ? `, next on ${shortDate(s.next_date)}` : ''}${s.auto ? '. Added automatically' : ''}</small></button>
-      <span class="num">${money(s.amount)}</span><button type="button" class="small" aria-label=${`Record ${s.name}`} onClick=${() => app.open('receive', { source: s })}>Record</button></li>`)}</ul>`
+      <span class="num">${money(s.amount)}</span>${payButton(app, s)}</li>`)}</ul>`
     : html`<${Empty} title="Add your salary, allowance or any other source." action=${html`<button type="button" class="small" onClick=${() => app.open('income')}>Add Income Source</button>`} />`}<//>
     <${Section} title="Received">
       ${received.length ? html`<ul class="rows">${received.slice(0, 8).map((t) => html`<${TransactionRow} key=${t.id} app=${app} t=${t} dated />`)}</ul>` : html`<${Empty} title="Income you record will be listed here." />`}<//></div>

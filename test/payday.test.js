@@ -198,3 +198,72 @@ describe('the automatic budget', () => {
     assert.throws(() => b.saveAutoplan({ eager: 'nope', on: true }), /Choose one/);
   });
 });
+
+describe('the numbers after an audit', () => {
+  const answers = { eager: 'balanced', meals: 'mix', travel: 'commute', outings: 'sometimes' };
+  const rent = (amount, due_date, more = {}) => b.saveBill(null, { name: 'Rent', amount: P(amount), due_date, repeats: 'monthly', kind: 'bill', ...more });
+
+  it('keeps part of this pay when the next one is smaller than its bills', () => {
+    b.saveIncome(null, salary); rent(15000, '2027-02-01');
+    b.saveAutoplan({ ...answers, on: true });
+    today = '2027-01-15';
+    const v = overview(open());
+    assert.deepEqual([v.carry, v.safe], [P(7500), P(8000)]); // half of the rent, though it is due after the next payday
+    assert.equal(v.safe, v.cash - v.reserved - v.carry - v.to_save);
+  });
+  it('never leaves someone short who spends exactly what it says', () => {
+    let seed = 7; const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let person = 0; person < 40; person++) {
+      today = '2027-01-10'; b = createBudget(openDatabase(':memory:', today), () => today);
+      const weekly = person % 4 === 0;
+      b.saveIncome(null, weekly ? { name: 'Pay', amount: P(6000), repeats: 'weekly', next_date: '2027-01-15', auto: true } : { ...salary, early: person % 3 === 0 });
+      for (let i = 0; i < 3; i++) b.saveBill(null, { name: `B${i}`, amount: P(1000 + random(4500)), due_date: addDays('2027-01-16', random(30)), repeats: 'monthly', kind: 'bill' });
+      b.saveAutoplan({ ...answers, eager: ['chill', 'balanced', 'all_in'][person % 3], on: true });
+      for (let day = 0; day < 240; day++) {
+        today = addDays('2027-01-15', day);
+        const state = open();
+        for (const bill of state.bills) if (bill.due_date <= today) b.payBill(bill.id, { amount: bill.amount, date: today });
+        if (!state.transactions.some((t) => t.auto_on === today)) continue;
+        const v = overview(open());
+        if (day > 62) assert.ok(v.safe >= -P(60), `person ${person} is short by ${-v.safe / 100} on ${today}`); // the first two months start from nothing
+        for (const goal of v.goals) if (goal.still_to_save > 0 && goal.still_to_save <= v.cash) b.moveGoalMoney(goal.id, { direction: 'in', amount: goal.still_to_save });
+        if (v.safe > 0) b.saveTransaction(null, { type: 'expense', amount: v.safe, date: today });
+      }
+    }
+  });
+  it('changes nothing for someone whose pay always covers its bills', () => {
+    b.saveIncome(null, salary); rent(7000, '2027-02-01');
+    today = '2027-01-15';
+    assert.equal(overview(open()).carry, 0);
+  });
+  it('refuses to record a payday that is already in', () => {
+    b.saveIncome(null, salary);
+    today = '2027-01-15'; open();
+    assert.throws(() => b.receiveIncome(1, { amount: P(17500), date: today }), /already in/);
+  });
+  it('knows pay typed in early even when the amount is a little different', () => {
+    b.saveIncome(null, salary);
+    today = '2027-01-15';
+    b.saveTransaction(null, { type: 'income', amount: P(16250), date: '2027-01-14', note: 'Salary ' });
+    assert.equal(overview(open()).cash, P(16250));
+  });
+  it('follows a raise and a new payday right away', () => {
+    b.saveIncome(null, salary); b.saveAutoplan({ ...answers, on: true });
+    b.saveIncome(1, { ...salary, amount: P(25000), pay_days: '10,25' });
+    const state = open();
+    assert.equal(state.settings.pay_days, '10,25');
+    assert.equal([...state.categories, ...state.goals].reduce((n, x) => n + (x.plan ?? 0), 0), P(50000));
+  });
+  it('counts the jar as savings, and does not take one big buy for a habit', () => {
+    b.saveIncome(null, salary); b.saveJar({ amount: 10000, every: 'day' });
+    const plan = () => { const s = open(); return autoPlan(s, overview(s), { ...answers, family: 0 }); };
+    const first = plan();
+    assert.equal(first.save, P(7000));
+    assert.equal(first.jar + [...first.goals, ...first.categories].reduce((n, x) => n + x.plan, 0), P(35000));
+    const [food, other] = ['Food', 'Other'].map((name) => open().categories.find((c) => c.name === name).id);
+    for (let i = 1; i <= 30; i++) b.saveTransaction(null, { type: 'expense', amount: P(200), date: addDays(today, -i), category_id: food });
+    const before = plan().categories.find((c) => c.name === 'Other').plan;
+    b.saveTransaction(null, { type: 'expense', amount: P(25000), date: addDays(today, -5), category_id: other, note: 'Phone' });
+    assert.equal(plan().categories.find((c) => c.name === 'Other').plan, before);
+  });
+});

@@ -302,10 +302,20 @@ export function createBudget(db, today) {
     if (plan.problem) throw new InputError(plan.problem);
     applyPlan(plan, true);
     const main = mainIncome(state); // the budget starts again on payday
-    if (main.repeats === 'weekly') saveSettings({ cycle_type: 'weekly', week_start: dayOfWeek(main.next_date) });
-    else saveSettings({ cycle_type: main.repeats, pay_days: payDaysOf(main).join(',') });
+    followPay(main);
     const { received, cycle } = overview(getState());
     saveAnswers({ ...answers, mine: [], on: true, updated: today(), from: received > 0 ? null : addDays(cycle.end, 1) });
+  }
+
+  const followPay = (main) => (main.repeats === 'weekly' ? saveSettings({ cycle_type: 'weekly', week_start: dayOfWeek(main.next_date) })
+    : saveSettings({ cycle_type: main.repeats, pay_days: payDaysOf(main).join(',') }));
+
+  /** A raise, another payday or a lost income: the automatic budget must not go on using the old one. */
+  function payChanged() {
+    const main = mainIncome(getState());
+    if (!main || !preferencesNow().autoplan?.on) return;
+    followPay(main);
+    refreshPlan();
   }
 
   /** On payday, the same answers are used again with what the person has really spent since. */
@@ -341,8 +351,9 @@ export function createBudget(db, today) {
       account_id: accountId('account_id' in input ? input.account_id : old?.account_id, 'everyday'),
     };
     const names = Object.keys(row);
-    if (old) return run(`UPDATE income SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`, ...Object.values(row), id);
-    return run(`INSERT INTO income (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(row));
+    if (old) run(`UPDATE income SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`, ...Object.values(row), id);
+    else run(`INSERT INTO income (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(row));
+    payChanged();
   }
 
   /**
@@ -359,8 +370,8 @@ export function createBudget(db, today) {
         let next = source.next_date;
         for (let i = 0; next && next <= now && i < 60; i++) {
           // The person may have typed it in themselves a little earlier.
-          const typed = one(`SELECT id FROM transactions WHERE type = 'income' AND income_id IS NULL AND amount = ? AND lower(note) = lower(?)
-            AND date BETWEEN ? AND ?`, source.amount, source.name, addDays(next, -3), addDays(next, 1));
+          const typed = one(`SELECT id FROM transactions WHERE type = 'income' AND income_id IS NULL AND lower(trim(note)) = lower(?)
+            AND date BETWEEN ? AND ? ORDER BY date DESC`, source.name, addDays(next, -3), addDays(next, 1));
           if (typed) run('UPDATE transactions SET income_id = ? WHERE id = ?', source.id, typed.id);
           else {
             run("INSERT INTO transactions (type, amount, date, note, account_id, income_id, auto_on) VALUES ('income', ?, ?, ?, ?, ?, ?)",
@@ -398,10 +409,12 @@ export function createBudget(db, today) {
   function deleteIncome(id) {
     find('income', id, 'income source');
     run('DELETE FROM income WHERE id = ?', id);
+    payChanged();
   }
   /** Records the money as received, then moves the source to its next date. */
   function receiveIncome(id, input) {
     const source = find('income', id, 'income source');
+    if (source.auto && source.next_date > addDays(today(), 3)) throw new InputError('This payday is already in. Montra adds the next one by itself.', 409);
     run("INSERT INTO transactions (type, amount, date, note, account_id, income_id) VALUES ('income', ?, ?, ?, ?, ?)", money(input.amount), pastDate(input.date, today()), source.name, accountId(input.account_id, 'everyday'), id);
     run('UPDATE income SET next_date = ?, waiting = 0 WHERE id = ?', source.next_date ? nextPayday(source, source.next_date) : null, id);
     refreshPlan();

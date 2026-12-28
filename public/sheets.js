@@ -8,11 +8,11 @@ import { noticeGroups, noticesFor } from './notices.js';
 import { Reminders } from './pages.js';
 import { BalanceChart } from './balance.js';
 import { BillPicker } from './billpicker.js';
-import { INCOME_SOURCES, goalFields, goalName, nameOf, pairFields, pairOf, pairStart, payFields, payReady, payStart, pick, picked } from './choices.js';
+import { INCOME_SOURCES, goalFields, goalName, nameOf, pairFields, pairOf, pairStart, payAmount, payFields, payReady, payStart, pick, picked } from './choices.js';
 import { AutoPlan } from './autoplan-sheet.js';
 import { amountDue, goalProgress, overview, paidTowards, purchase } from './money.js';
 import { AccountForm, CardDetails, CheckBalance, Transfer, TransferDone, accountField, usualAccount } from './accounts-page.js';
-import { afterDeleting, balanceUnknown, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, sourceProblem, transactionWarning } from './checks.js';
+import { afterDeleting, balanceUnknown, carried, duplicateName, mustBeFuture, notFuture, pastDue, payingWarning, savingProblem, savingWarning, sourceFor, sourceProblem, transactionWarning } from './checks.js';
 
 const named = (label = 'Name', max = 60) => ({ name: 'name', label, required: true, max });
 
@@ -162,7 +162,7 @@ const Income = ({ app, source = {} }) => html`<${Form}
   initial=${{ ...payStart(source), ...(source.id ? {} : { account_id: usualAccount(app.state, 'income') }), ...picked(source.name, INCOME_SOURCES) }} submit=${source.id ? 'Save Changes' : 'Add Income Source'}
   fields=${[
     ...pick('Income Source', 'Source Name', INCOME_SOURCES),
-    { name: 'amount', label: 'Amount', kind: 'money', required: true },
+    payAmount,
     ...payFields(app.state.today),
     ...accountField(app.view, 'everyday', 'Goes Into'),
   ]}
@@ -172,9 +172,15 @@ const Income = ({ app, source = {} }) => html`<${Form}
     run: () => app.act(`${source.name} deleted`, 'DELETE', `income/${source.id}`),
   }} />`;
 
+/** Recording the same payday twice would count it twice. */
+function recordedAlready(state, source) {
+  const last = state.transactions.find((t) => t.income_id === source.id && t.date >= addDays(state.today, -5));
+  return last && source.next_date > state.today ? `You already have ${money(last.amount)} from ${source.name} on ${shortDate(last.date)}. The next one is expected ${shortDate(source.next_date)}.` : '';
+}
+
 const Receive = ({ app, source }) => html`<${Form} submit="Record Income" initial=${{ amount: source.amount, date: app.state.today, account_id: source.account_id ?? usualAccount(app.state, 'income') }}
   fields=${[
-    { name: 'amount', label: 'Amount Received', kind: 'money', required: true },
+    { name: 'amount', label: 'Amount Received', kind: 'money', required: true, warn: () => recordedAlready(app.state, source) },
     { name: 'date', label: 'Date Received', kind: 'date', required: true, latest: app.state.today, check: notFuture(app.state.today) },
     ...accountField(app.view, 'everyday', 'Received In'),
   ]}
@@ -198,7 +204,7 @@ function PayCame({ app, entry }) {
     <p class="lead">Added on ${fullDate(entry.date)}${place ? ` to ${place}` : ''}. Is it in your account?</p>
     <div class="buttons"><button type="button" class="primary" disabled=${working} onClick=${() => answer(() => send((view) => `Great. ${leftToSpend(view)}`, { answer: 'here' }, splitNext(entry.amount)))}>Yes, It Is Here</button>
       <button type="button" disabled=${working} onClick=${() => setOther(true)}>Different Amount</button>
-      <button type="button" disabled=${working} onClick=${() => answer(() => send('Taken out of your balance. Montra will ask again', { answer: 'not_yet' }))}>Not Yet</button></div>
+      <button type="button" disabled=${working} onClick=${() => answer(() => send((view) => (app.state.transactions.some((t) => t.auto_on > entry.auto_on && t.income_id === entry.income_id) ? 'Taken out of your balance' : 'Taken out of your balance. Montra will ask again'), { answer: 'not_yet' }))}>Not Yet</button></div>
     ${failure && html`<p class="error block" role="alert"><${Icon} name="alert" size="18" />${failure}</p>`}</div>`;
 }
 
@@ -269,8 +275,8 @@ function SetAside({ app, income }) {
   const free = Math.max(0, view.safe);
   if (!goals.length) return html`<p>This cycle’s savings are already set aside.</p>`;
   return html`${income ? html`<div class="split-up"><p class="lead"><strong class="num">${money(income)}</strong> is in. Until ${shortDate(view.until)}, your balance goes to:</p>
-      <${ShareBar} parts=${[['brand', view.reserved], ['savings', view.to_save], ['gold', free]]} />
-      <ul class="shares plain-shares">${[['brand', 'Bills, kept for you', view.reserved], ['savings', 'Savings, to set aside now', view.to_save], ['gold', 'To spend', free]].map(([tone, name, amount]) => html`<li key=${tone}><i class=${tone} aria-hidden="true" /><span class="grow">${name}</span><strong class="num">${money(amount)}</strong></li>`)}</ul></div>`
+      <${ShareBar} parts=${[['brand', view.reserved + view.carry], ['savings', view.to_save], ['gold', free]]} />
+      <ul class="shares plain-shares">${[['brand', 'Bills, kept for you', view.reserved + view.carry], ['savings', 'Savings, to set aside now', view.to_save], ['gold', 'To spend', free]].map(([tone, name, amount]) => html`<li key=${tone}><i class=${tone} aria-hidden="true" /><span class="grow">${name}</span><strong class="num">${money(amount)}</strong></li>`)}</ul></div>`
       : html`<p class="lead">Change any amount, or clear it to skip that goal this time.</p>`}
     <${Form} submit="Set Aside" initial=${{ ...start, account_id: source ?? '' }} secondary=${html`<button type="button" class="link" onClick=${app.close}>Not Now</button>`}
       fields=${[...goals.map((g) => ({ name: `g${g.id}`, label: g.name, kind: 'money', quiet: true, hint: `${money(g.still_to_save)} planned this cycle`,
@@ -362,7 +368,7 @@ const Working = ({ app }) => {
   const { view } = app;
   const short = view.safe < 0;
   return html`<p class="lead">Money for your bills and savings until ${shortDate(view.until)} is set aside first. What is left is yours to use.</p>
-    <${Statement} rows=${[['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ['savings', 'Planned savings', -view.to_save], ...(view.owed > 0 ? [['cash', 'Owed on credit cards', -view.owed]] : []), ['safe', short ? 'Short by' : 'You can spend', Math.abs(view.safe)]]} />
+    <${Statement} rows=${[['cash', 'Current balance', view.cash], ['bills', 'Upcoming bills', -view.reserved], ...carried(view), ['savings', 'Planned savings', -view.to_save], ...(view.owed > 0 ? [['cash', 'Owed on credit cards', -view.owed]] : []), ['safe', short ? 'Short by' : 'You can spend', Math.abs(view.safe)]]} />
     ${!short && html`<p class="hint">Spread over ${view.days} ${view.days === 1 ? 'day' : 'days'}, that is ${money(Math.floor(view.per_day / 100) * 100)} a day.</p>`}
     ${view.accounts.some((a) => a.use === 'everyday') && html`<h2>What is in your balance</h2>
       <${Facts} facts=${[...view.accounts.filter((a) => a.use === 'everyday').map((a) => [a.name, money(a.balance)]), ...(view.loose ? [['Not in an account', money(view.loose)]] : [])]} />

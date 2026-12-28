@@ -3,10 +3,9 @@
 // budget. The page uses it for the preview and the server for what is saved.
 
 import { addDays, daysBetween } from './dates.js';
-import { amountDue } from './money.js';
+import { JARS_A_MONTH, PAYS_A_MONTH, amountDue, monthlyPlan as monthly } from './money.js';
 
 const sum = (list, pick = (x) => x) => list.reduce((total, item) => total + pick(item), 0);
-export const PAYS_A_MONTH = { weekly: 52 / 12, semimonthly: 2, monthly: 1 };
 
 /** Each answer, and how strongly it pulls: the share saved after bills, or how much more than usual a category needs. */
 export const ANSWERS = {
@@ -40,9 +39,9 @@ export const mainIncome = (state) => state.income.filter((s) => PAYS_A_MONTH[s.r
 const HISTORY = 90; // days looked at
 const ENOUGH = 21; // fewer days than this say too little about a month
 
-/** What each category really gets in a month, or null while there are too few records. */
-function habits(state) {
-  const spent = state.transactions.filter((t) => t.type === 'expense' && !t.bill_due && t.date < state.today && t.date >= addDays(state.today, -HISTORY));
+/** What each category really gets in a month, or null while there are too few records. One-off big buys, over `big`, are not a habit. */
+function habits(state, big) {
+  const spent = state.transactions.filter((t) => t.type === 'expense' && !t.bill_due && t.amount <= big && t.date < state.today && t.date >= addDays(state.today, -HISTORY));
   const first = spent.reduce((day, t) => (t.date < day ? t.date : day), state.today);
   const days = daysBetween(first, state.today);
   if (days < ENOUGH || spent.length < 8) return null;
@@ -71,7 +70,6 @@ export function autoPlan(state, view, answers) {
   const income = Math.round(sum(state.income, (s) => s.amount * (PAYS_A_MONTH[s.repeats] ?? 0)));
   const bills = Math.round(sum(state.bills.filter((b) => !b.paid && b.repeats !== 'never'), (b) => amountDue(b) * (b.repeats === 'weekly' ? 52 / 12 : 1)));
   const place = familyIn(state);
-  const monthly = (c) => Math.round((c.plan ?? 0) * (c.plan_every === 'week' ? 52 / 12 : 1));
   const family = familyBill(state) ? 0 : answers.family ?? (place ? monthly(place) : 0);
   const rest = income - bills - family;
   const base = { main, income, bills, family, rest, pays: PAYS_A_MONTH[main.repeats] };
@@ -84,7 +82,8 @@ export function autoPlan(state, view, answers) {
   const open = view.goals.filter((g) => g.left > 0);
   const setGoals = open.filter((g) => mine.has(`g${g.id}`));
   const ours = open.filter((g) => !mine.has(`g${g.id}`));
-  const fixedSavings = Math.min(rest, sum(setGoals, (g) => g.plan ?? 0));
+  const jar = view.jar ? Math.round((view.jar.jar_amount * JARS_A_MONTH[view.jar.jar_every]) / 100) * 100 : 0;
+  const fixedSavings = Math.min(rest, jar + sum(setGoals, (g) => g.plan ?? 0)); // the jar is saving too
   let room = Math.max(0, save - fixedSavings);
   const parts = share(room, ours.map((g) => g.suggested ?? g.plan ?? Math.ceil(g.left / 12)), step);
   const goals = ours.map((g, i) => ({ id: g.id, name: g.name, from: g.plan, plan: Math.min(parts[i], g.left) }));
@@ -94,9 +93,9 @@ export function autoPlan(state, view, answers) {
     goal.plan += more;
     room -= more;
   }
-  if (!open.length && save > 0) {
-    const month = bills + family + rest - save;
-    goals.push({ id: null, name: 'Emergency Fund', from: null, plan: save, target: Math.ceil((month * 3) / 100000) * 100000 });
+  if (!open.length && room > 0) {
+    const month = bills + family + rest - save; // three months of living
+    goals.push({ id: null, name: 'Emergency Fund', from: null, plan: room, target: Math.ceil((month * 3) / 100000) * 100000 });
   }
   save = fixedSavings + sum(goals, (g) => g.plan);
 
@@ -108,7 +107,7 @@ export function autoPlan(state, view, answers) {
   const list = free.length || setOnes.length ? free : [{ id: null, name: 'Food', plan: null }, { id: null, name: 'Transport', plan: null }, { id: null, name: 'Fun', plan: null }, { id: null, name: 'Other', plan: null }];
   const kinds = list.map((c) => kindOf(c.name));
   const usual = kinds.map((kind) => (KINDS.find(([name]) => name === kind)[2] * (ANSWERS[kind]?.[answers[kind]] ?? 1)) / kinds.filter((k) => k === kind).length);
-  const past = habits(state);
+  const past = habits(state, rest / 4);
   const pastTotal = past ? sum(list, (c) => past.month[c.id] ?? 0) : 0;
   const all = sum(usual);
   const weights = pastTotal > 0 ? list.map((c, i) => 0.4 * (usual[i] / all) + 0.6 * ((past.month[c.id] ?? 0) / pastTotal)) : usual;
@@ -116,5 +115,5 @@ export function autoPlan(state, view, answers) {
   const categories = list.map((c, i) => ({ id: c.id, name: c.name, from: c.plan == null ? null : monthly(c), plan: amounts[i] }));
   if (place ? family !== monthly(place) : family) categories.unshift({ id: place?.id ?? null, name: place?.name ?? 'Family Support', from: place ? monthly(place) : null, plan: family });
 
-  return { ...base, save, everyday, goals, categories, days: pastTotal > 0 ? past.days : 0, per_day: Math.floor(everyday / (365 / 12) / 100) * 100 };
+  return { ...base, save, jar, everyday, goals, categories, usually: Math.round(pastTotal / 100) * 100, done: !open.length, days: pastTotal > 0 ? past.days : 0, per_day: Math.floor(everyday / (365 / 12) / 100) * 100 };
 }

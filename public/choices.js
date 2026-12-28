@@ -1,6 +1,7 @@
 // The options in the dropdowns, and the fields built from them.
 import { nextPayday, payDaysOf, readDays } from './dates.js';
-import { shortDate } from './format.js';
+import { money, parseMoney, shortDate } from './format.js';
+import { PAYS_A_MONTH } from './money.js';
 
 export const OTHER = 'Other';
 export const INCOME_SOURCES = ['Salary', 'Allowance', 'Freelance Work', 'Business Income', 'Commission', 'Remittance', 'Scholarship or Stipend', 'Pension'];
@@ -35,6 +36,8 @@ export const goalName = ({ picked: choice, custom, custom_required: typed, ...re
 
 // ---------- When pay comes ----------
 
+export const payAmount = { name: 'amount', label: 'Take-Home Pay Each Time', kind: 'money', required: true, hint: 'What really arrives, after tax, SSS, PhilHealth and Pag-IBIG.' };
+
 const PAIRS = [['15,30', '15 and 30'], ['15,31', '15 and last day'], ['10,25', '10 and 25'], ['5,20', '5 and 20'], ['1,16', '1 and 16'], ['other', 'Other days']];
 const MONTH_DAYS = [...Array.from({ length: 30 }, (_, i) => [String(i + 1), String(i + 1)]), ['31', 'Last day']];
 const dayName = (day) => (day === 31 ? 'last day' : String(day));
@@ -63,9 +66,11 @@ export const payFields = (today) => {
     const days = daysIn(v);
     return days && readDays(days, v.repeats === 'monthly' ? 1 : 2) ? `Next payday: ${shortDate(nextPayday({ repeats: v.repeats, pay_days: days, early: Number(v.early) }, today))}.` : '';
   };
+  /** Said out loud, because a monthly salary typed as twice-a-month pay would count double. */
+  const aMonth = (v) => { const amount = parseMoney(v.amount ?? ''); return PAYS_A_MONTH[v.repeats] && v.repeats !== 'monthly' && amount > 0 ? `That is about ${money(Math.round((amount * PAYS_A_MONTH[v.repeats]) / 100) * 100)} a month.` : ''; };
   const byDay = (v) => v.repeats === 'semimonthly' || v.repeats === 'monthly';
   return [
-    { name: 'repeats', label: 'Frequency', kind: 'select', quiet: true, options: FREQUENCY },
+    { name: 'repeats', label: 'Frequency', kind: 'select', quiet: true, options: FREQUENCY, note: aMonth },
     ...pairFields((v) => v.repeats === 'semimonthly'),
     { name: 'day', label: 'Payday', kind: 'select', quiet: true, options: MONTH_DAYS, show: (v) => v.repeats === 'monthly' },
     { name: 'next_date', label: 'Next Payment Date', kind: 'date', required: true, show: (v) => v.repeats === 'weekly' },
