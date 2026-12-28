@@ -15,6 +15,7 @@ import { markSeen, noticesFor, seenBy } from './notices.js';
 import { hideMoney, longDate, shortDate, useCurrency } from './format.js';
 
 const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['jar', 'Savings Jar'], ['assistant', 'Assistant']];
+const DOCK = ['home', 'budget', 'goals']; // the bar on phones; every other page is under More
 const PAGES = { home: Home, budget: Budget, accounts: Accounts, calendar: Calendar, goals: Goals, jar: JarPage, assistant: Assistant, profile: Profile };
 const pageFromAddress = () => (window.location.hash.slice(1) in PAGES ? window.location.hash.slice(1) : 'home');
 // Whether the menu shows icons only. Each browser keeps its own choice.
@@ -30,7 +31,7 @@ function Loading() {
   return html`<div class="center"><${TossedWordmark} /><p role="status">${slow ? 'Still loading. Your connection may be slow.' : 'Loading your records'}</p></div>`;
 }
 
-/** The menu on phones. It opens from the side and closes once a page is chosen. */
+/** The pages that have no place in the bar at the bottom of a phone. It opens from More and closes once a page is chosen. */
 function PhoneMenu({ children, onClose }) {
   const ref = useRef();
   useEffect(() => {
@@ -41,8 +42,8 @@ function PhoneMenu({ children, onClose }) {
     return () => { window.removeEventListener('hashchange', onClose); dialog.close(); opener?.focus?.({ preventScroll: true }); };
   }, []);
   // Choosing the page that is already open, or the space beside the menu, closes it too.
-  return html`<dialog ref=${ref} class="phone-menu" aria-label="Menu" onCancel=${(e) => { e.preventDefault(); onClose(); }} onClick=${(e) => { if (e.target === ref.current || e.target.closest('a')) onClose(); }}>
-    <div><div class="phone-menu-head"><${Wordmark} height="24" /><button type="button" class="icon-button" aria-label="Close menu" onClick=${onClose}><${Icon} name="close" /></button></div>${children}</div></dialog>`;
+  return html`<dialog ref=${ref} class="phone-menu" aria-label="More pages" onCancel=${(e) => { e.preventDefault(); onClose(); }} onClick=${(e) => { if (e.target === ref.current || e.target.closest('a')) onClose(); }}>
+    <div><div class="phone-menu-head"><h2>More</h2><button type="button" class="icon-button" aria-label="Close menu" onClick=${onClose}><${Icon} name="close" /></button></div>${children}</div></dialog>`;
 }
 
 function App() {
@@ -231,8 +232,8 @@ function App() {
     assistant: { title: 'Assistant' },
     profile: { title: 'Profile' },
   };
-  const links = NAV.map(([id, label]) => html`<a key=${id} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${page === id ? id : `${id}-line`} /><span>${label}</span></a>`);
-  const dock = ['home', 'budget', 'calendar', 'goals'].map((id) => links[NAV.findIndex(([name]) => name === id)]);
+  const links = NAV.map(([id, label]) => html`<a key=${id} class=${DOCK.includes(id) ? 'docked' : ''} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${page === id ? id : `${id}-line`} /><span>${label}</span></a>`);
+  const dock = DOCK.map((id) => links[NAV.findIndex(([name]) => name === id)]);
   // An empty page already has its own button, so the header doesn't repeat it.
   const extra = { plan: ['Change Cycle', 'cycle'], bills: state.bills.length > 0 && ['Add Bills', 'bills', 'plus'], income: state.income.length > 0 && ['Add Income Source', 'income', 'plus'] }[tab];
   const actions = {
@@ -276,7 +277,8 @@ function App() {
     </main>
     ${menu && html`<${PhoneMenu} onClose=${() => setMenu(false)}><nav aria-label="All pages">${links}</nav>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a><//>`}
-    <nav class="dock" aria-label="Main">${dock.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${dock.slice(2)}</nav>
+    <nav class="dock" aria-label="Main">${dock.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${dock.slice(2)}
+      <button type="button" class=${`more-tab ${DOCK.includes(page) ? '' : 'here'}`} aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="burger" /><span>More</span>${!DOCK.includes(page) && html`<b class="sr">, you are on ${heads[page].title}</b>`}</button></nav>
     <${OpenSheet} app=${app} />
     ${accountSheet && html`<${AccountSheet} app=${app} name=${accountSheet} close=${() => setAccountSheet(null)} />`}
     ${message}

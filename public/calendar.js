@@ -15,7 +15,7 @@ export function chipsFor(day) {
     ...day.income.map((x) => ['income', x.source.name, x.source.amount]),
     ...day.bills.map((x) => ['bill', x.bill.name, x.left]),
     ...day.goals.map((x) => ['goal', x.name]),
-    ...day.notes.map((x) => [`note ${x.color} ${x.done ? 'done' : ''}`, x.title]),
+    ...day.notes.map((x) => [`note ${x.done ? 'done' : ''}`, x.title]),
     ...day.received.map((x) => ['income done', x.note || 'Income', x.amount]),
     ...day.paid.map((x) => ['bill done', x.note || 'Bill', x.amount]),
   ];
@@ -109,10 +109,10 @@ export function Calendar({ app }) {
           aria-pressed=${date === selected} onClick=${() => choose(date)}
           onDragOver=${(event) => { event.preventDefault(); if (over !== date) setOver(date); }} onDragLeave=${() => setOver(null)} onDrop=${drop(date)}>
           <span class="date"><span class="sr">${fullDate(date)}${date === state.today ? ', today' : ''}</span><span aria-hidden="true">${dayOf(date)}</span></span>
-          <span class="chips">${chips.slice(0, 3).map(([tone, label, amount], i) => html`<span class=${`chip ${tone}`} key=${i}><span>${label}</span>${amount > 0 && html`<b class="num">${money(amount)}</b>`}</span>`)}
-            ${chips.length > 3 && html`<span class="more">${chips.length - 3} more</span>`}</span></button>`;
+          <span class=${chips.length > 1 ? 'chips many' : 'chips'}>${chips.slice(0, chips.length > 3 ? 2 : 3).map(([tone, label, amount], i) => html`<span class=${`chip ${tone}`} key=${i}><span>${label}</span>${amount > 0 && html`<b class="num">${money(amount)}</b>`}</span>`)}
+            ${chips.length > 3 && html`<span class="more">${chips.length - 2} more</span>`}</span></button>`;
       })}</div>
-      <ul class="legend"><li><i class="chip income" />Income</li><li><i class="chip bill" />Bill</li><li><i class="chip goal" />Goal</li><li><i class="chip note gold" />Note</li></ul>
+      <ul class="legend"><li><i class="chip income" />Income</li><li><i class="chip bill" />Bill</li><li><i class="chip goal" />Goal</li><li><i class="chip note" />Note</li></ul>
     </section>
     <div class="side-stack">
       <${Agenda} app=${app} date=${selected} day=${days.get(selected)} />
