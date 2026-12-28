@@ -4,7 +4,7 @@ import { Guard, Icon, api, openSheet } from './ui.js';
 import { Mark, TossedWordmark, Wordmark } from './brand.js';
 import { AccountSheet, Entry, Welcome, resetCode } from './account.js';
 import { Assistant, Budget, Goals, Home, Profile } from './pages.js';
-import { Accounts, canTransfer } from './accounts-page.js';
+import { Accounts, AccountActions } from './accounts-page.js';
 import { Calendar } from './calendar.js';
 import { JarPage } from './jar.js';
 import { OpenSheet } from './sheets.js';
@@ -15,7 +15,7 @@ import { markSeen, noticesFor, seenBy } from './notices.js';
 import { hideMoney, longDate, shortDate, useCurrency } from './format.js';
 
 const NAV = [['home', 'Home'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['calendar', 'Calendar'], ['goals', 'Goals'], ['jar', 'Savings Jar'], ['assistant', 'Assistant']];
-const DOCK = ['home', 'budget', 'goals']; // the bar on phones; every other page is under More
+const DOCK = ['home', 'budget', 'goals', 'accounts']; // the bar on phones; every other page is in the menu at the top
 const PAGES = { home: Home, budget: Budget, accounts: Accounts, calendar: Calendar, goals: Goals, jar: JarPage, assistant: Assistant, profile: Profile };
 const pageFromAddress = () => (window.location.hash.slice(1) in PAGES ? window.location.hash.slice(1) : 'home');
 // Whether the menu shows icons only. Each browser keeps its own choice.
@@ -31,7 +31,7 @@ function Loading() {
   return html`<div class="center"><${TossedWordmark} /><p role="status">${slow ? 'Still loading. Your connection may be slow.' : 'Loading your records'}</p></div>`;
 }
 
-/** The pages that have no place in the bar at the bottom of a phone. It opens from More and closes once a page is chosen. */
+/** The pages that have no place in the bar at the bottom of a phone. It opens from the top right corner and closes once a page is chosen. */
 function PhoneMenu({ children, onClose }) {
   const ref = useRef();
   useEffect(() => {
@@ -42,8 +42,8 @@ function PhoneMenu({ children, onClose }) {
     return () => { window.removeEventListener('hashchange', onClose); dialog.close(); opener?.focus?.({ preventScroll: true }); };
   }, []);
   // Choosing the page that is already open, or the space beside the menu, closes it too.
-  return html`<dialog ref=${ref} class="phone-menu" aria-label="More pages" onCancel=${(e) => { e.preventDefault(); onClose(); }} onClick=${(e) => { if (e.target === ref.current || e.target.closest('a')) onClose(); }}>
-    <div><div class="phone-menu-head"><h2>More</h2><button type="button" class="icon-button" aria-label="Close menu" onClick=${onClose}><${Icon} name="close" /></button></div>${children}</div></dialog>`;
+  return html`<dialog ref=${ref} class="phone-menu" aria-label="Menu" onCancel=${(e) => { e.preventDefault(); onClose(); }} onClick=${(e) => { if (e.target === ref.current || e.target.closest('a')) onClose(); }}>
+    <div><div class="phone-menu-head"><h2>Menu</h2><button type="button" class="icon-button" aria-label="Close menu" onClick=${onClose}><${Icon} name="close" /></button></div>${children}</div></dialog>`;
 }
 
 function App() {
@@ -235,13 +235,9 @@ function App() {
   const links = NAV.map(([id, label]) => html`<a key=${id} class=${DOCK.includes(id) ? 'docked' : ''} href=${`#${id}`} aria-current=${page === id ? 'page' : undefined}><${Icon} name=${page === id ? id : `${id}-line`} /><span>${label}</span></a>`);
   const dock = DOCK.map((id) => links[NAV.findIndex(([name]) => name === id)]);
   // An empty page already has its own button, so the header doesn't repeat it.
-  const extra = { plan: ['Change Cycle', 'cycle'], bills: state.bills.length > 0 && ['Add Bills', 'bills', 'plus'], income: state.income.length > 0 && ['Add Income Source', 'income', 'plus'] }[tab];
   const actions = {
-    budget: html`${extra && html`<button type="button" class=${extra[2] ? 'with-icon' : ''} onClick=${() => app.open(extra[1])}>${extra[2] && html`<${Icon} name=${extra[2]} size="18" />`}${extra[0]}</button>`}
-      <button type="button" class="add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`,
-    accounts: view.accounts.length > 0 && html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
-      ${canTransfer(view) && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
-      <button type="button" class="invert with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`,
+    budget: html`<button type="button" class="add" onClick=${() => app.open('transaction')}><${Icon} name="plus" size="18" />Add Transaction</button>`,
+    accounts: view.accounts.length > 0 && html`<${AccountActions} app=${app} />`,
     goals: html`<button type="button" class="invert with-icon" onClick=${() => app.open('goal')}><${Icon} name="plus" size="18" />New Goal</button>`,
     assistant: chat.length > 0 && html`<button type="button" onClick=${newChat}>New Chat</button>`,
   }[page];
@@ -256,11 +252,11 @@ function App() {
   return html`<div class=${slim ? 'frame slim' : 'frame'}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); heading.current?.focus(); }}>Skip to content</a>
     <header class="side">
-      <button type="button" class="icon-button burger" aria-label="Menu" aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="burger" /></button>
       <a class="brand" href="#home" aria-label="Montra home"><${Wordmark} height="26" /><${Mark} size="34" /></a>
       <nav aria-label="Main">${links}</nav>
       <button type="button" class="collapse" aria-expanded=${!slim} onClick=${collapse}><${Icon} name="menu" /><span>${slim ? 'Expand menu' : 'Collapse menu'}</span></button>
       <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a>
+      <button type="button" class="icon-button burger" aria-label="Menu" aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="burger" /></button>
     </header>
     <main id="main">
       <div class=${`page-head ${page}`}>
@@ -276,9 +272,8 @@ function App() {
       </div>
     </main>
     ${menu && html`<${PhoneMenu} onClose=${() => setMenu(false)}><nav aria-label="All pages">${links}</nav>
-      <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}</span><b class="sr">Profile</b></a><//>`}
-    <nav class="dock" aria-label="Main">${dock.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${dock.slice(2)}
-      <button type="button" class=${`more-tab ${DOCK.includes(page) ? '' : 'here'}`} aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="burger" /><span>More</span>${!DOCK.includes(page) && html`<b class="sr">, you are on ${heads[page].title}</b>`}</button></nav>
+      <a class="me" href="#profile" aria-current=${page === 'profile' ? 'page' : undefined}><i aria-hidden="true">${[...name][0].toUpperCase()}</i><span>${name}<small>Profile</small></span></a><//>`}
+    <nav class="dock" aria-label="Main">${dock.slice(0, 2)}<button type="button" aria-label="Add transaction" onClick=${() => app.open('transaction')}><${Icon} name="plus" /></button>${dock.slice(2)}</nav>
     <${OpenSheet} app=${app} />
     ${accountSheet && html`<${AccountSheet} app=${app} name=${accountSheet} close=${() => setAccountSheet(null)} />`}
     ${message}

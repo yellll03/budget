@@ -286,10 +286,3 @@ export function JarDay({ app, date }) {
       })}>Take Back ${money(amount)}</button>`} />`;
 }
 
-/** The way in from the Goals page. */
-export function JarLink({ app }) {
-  const { jar } = app.view;
-  return html`<button type="button" class="jar-link" onClick=${() => app.go('jar')}><span class="badge" aria-hidden="true"><${Icon} name="jar" size="20" /></span>
-    <span class="grow"><strong>Savings Jar</strong><small>${jar ? `${money(jar.jar_amount)} ${everyDay(jar)}${jar.done ? '' : jar.jar_every === 'week' ? ', not yet this week' : ', not yet today'}` : 'Save a little every day or every week'}</small></span>
-    ${jar && html`<span class="num">${money(jar.saved)}</span>`}<${Icon} name="next" size="18" /></button>`;
-}

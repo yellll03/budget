@@ -1,6 +1,6 @@
 // The Accounts page: every e-wallet, bank and cash balance, what adds up to money after bills, and its forms.
 import { html, useState } from './react.js';
-import { Badge, Facts, Form, Icon, Meter, Section, ShareBar } from './ui.js';
+import { Badge, Facts, Form, Icon, Meter, Section, ShareBar, ShowFew, usePhone } from './ui.js';
 import { dueIn, fullDate, money, parseMoney, shortDate } from './format.js';
 import { daysBetween } from './dates.js';
 import { duplicateName, notFuture } from './checks.js';
@@ -36,10 +36,10 @@ export function accountField(view, use, label, extra = {}) {
 export const Switch = ({ on, label, onChange, disabled }) => html`<button type="button" class="switch" role="switch" aria-checked=${on} aria-label=${label} disabled=${disabled} onClick=${onChange}><i>${on && html`<${Icon} name="tick" size="14" />`}</i></button>`;
 
 /** An account drawn like the card in a wallet. It never shows a number, because Montra never asks for one. */
-export function CardFace({ account: a, holder }) {
+export function CardFace({ account: a, holder, note }) {
   const [icon, label] = TYPES[a.type];
   return html`<span class=${`card-face ${a.color || USUAL_COLOR[a.type]}`}>
-    <span class="card-top"><strong>${a.name}</strong><${Icon} name=${icon} size="22" /></span>
+    <span class="card-top"><strong>${a.name}</strong>${note ?? html`<${Icon} name=${icon} size="22" />`}</span>
     ${a.type === 'bank' || isCredit(a) ? html`<i class="card-chip" aria-hidden="true" />` : html`<i class="card-chip none" />`}
     <span class="card-amount"><small class=${isCredit(a) ? '' : 'sr'}>${isCredit(a) ? 'You owe' : 'Balance'}</small><b class="num">${money(isCredit(a) ? a.owed : a.balance)}</b></span>
     <span class="card-end"><span>${holder}</span><span>${label}</span></span></span>`;
@@ -69,8 +69,39 @@ function Account({ app, a }) {
     <div class="card-foot"><small class=${tone}>${text}</small><${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in money after bills`} onChange=${() => setCounted(app, a)} /></div></li>`;
 }
 
+/** The same account on one line, for someone with a full wallet. */
+function AccountLine({ app, a }) {
+  const [text, tone] = status(app, a);
+  const [icon, label] = TYPES[a.type];
+  return html`<li class=${a.counted ? '' : 'off'}><button type="button" class="open-line" onClick=${() => app.open('card', { id: a.id })}><span class=${`card-face mini ${a.color || USUAL_COLOR[a.type]}`} aria-hidden="true"><${Icon} name=${icon} size="18" /></span>
+      <span class="grow"><strong>${a.name}</strong><small class=${tone}>${label}, ${text[0].toLowerCase()}${text.slice(1)}</small></span><b class="num">${money(isCredit(a) ? a.owed : a.balance)}</b></button>
+    <${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in money after bills`} onChange=${() => setCounted(app, a)} /></li>`;
+}
+
+/** On a phone the cards overlap like in a wallet. One is out in front; tapping another brings that one out. */
+function Stack({ app, list }) {
+  const [chosen, setChosen] = useState(null);
+  const front = (list.find((a) => a.id === chosen) ?? list.at(-1)).id;
+  return html`<ul class="stack">${list.map((a) => {
+    const [text, tone] = status(app, a);
+    const out = a.id === front;
+    const details = () => app.open('card', { id: a.id });
+    return html`<li key=${a.id} class=${`${a.counted ? '' : 'off'} ${out ? 'out' : ''}`}>
+      <button type="button" class="card-button" aria-expanded=${out} onClick=${out ? details : () => setChosen(a.id)}><${CardFace} account=${a} holder=${holderName(app)} note=${html`<small class=${tone}>${!a.counted && !tone ? 'Not counted' : text}</small>`} /></button>
+      ${out && html`<div class="card-foot"><button type="button" class="link" aria-label=${`${a.name} details`} onClick=${details}>Details</button><span class="hint" aria-hidden="true">Count this</span><${Switch} on=${Boolean(a.counted)} label=${`Count ${a.name} in money after bills`} onChange=${() => setCounted(app, a)} /></div>`}</li>`;
+  })}</ul>`;
+}
+
+/** What can be done with accounts. Wide screens show it beside the page title, phones on the first card. */
+export const AccountActions = ({ app }) => html`<button type="button" onClick=${() => app.open('check-balance')}>Update Balances</button>
+  ${canTransfer(app.view) && html`<button type="button" onClick=${() => app.open('transfer')}>Transfer</button>`}
+  <button type="button" class="invert with-icon" onClick=${() => app.open('account')}><${Icon} name="plus" size="18" />Add Account</button>`;
+
+const FULL = 6; // more accounts than this in one group become lines
+
 export function Accounts({ app }) {
   const { state, view } = app;
+  const phone = usePhone();
   if (!view.accounts.length) {
     return html`<div class="blank"><${Badge} icon="accounts" /><h2>See all your money in one place</h2>
       <p>Add your e-wallets, banks, cash and credit cards. Choose which ones count toward your money after bills.</p>
@@ -80,9 +111,11 @@ export function Accounts({ app }) {
     const list = view.accounts.filter((a) => a.use === use);
     if (!list.length && !loose) return null;
     const total = list.reduce((n, a) => n + (use === 'credit' ? a.owed : a.balance), 0) + loose;
-    return html`<${Section} title=${html`${title} <span class="num">${money(total)}</span>`} action=${html`<span class="hint">Count this</span>`}>
-      <ul class="cards">${list.map((a) => html`<${Account} key=${a.id} app=${app} a=${a} />`)}
-        ${loose !== 0 && html`<li><span class="card-face none"><span class="card-top"><strong>Not in an account</strong><${Icon} name="coin" size="22" /></span><span class="card-amount"><b class="num">${money(loose)}</b></span><span class="card-end"><span>${looseText}</span></span></span></li>`}</ul><//>`;
+    return html`<${Section} title=${html`${title} <span class="num">${money(total)}</span>`} action=${!phone && html`<span class="hint">Count this</span>`}>
+      ${phone || list.length > FULL ? html`${list.length > 0 && html`<${ShowFew} list=${list} noun="Accounts">${(shown) => (phone ? html`<${Stack} app=${app} list=${shown} />` : html`<ul class="line-list">${shown.map((a) => html`<${AccountLine} key=${a.id} app=${app} a=${a} />`)}</ul>`)}<//>`}
+          ${loose !== 0 && html`<p class="no-category"><span><strong>Not in an account</strong><small>${looseText}</small></span><strong class="num">${money(loose)}</strong></p>`}`
+        : html`<ul class="cards">${list.map((a) => html`<${Account} key=${a.id} app=${app} a=${a} />`)}
+        ${loose !== 0 && html`<li><span class="card-face none"><span class="card-top"><strong>Not in an account</strong><${Icon} name="coin" size="22" /></span><span class="card-amount"><b class="num">${money(loose)}</b></span><span class="card-end"><span>${looseText}</span></span></span></li>`}</ul>`}<//>`;
   };
   const others = view.not_counted;
   const parts = [['Yours to keep', 'gold', view.net], ...(others ? [['Not counted', 'savings', others]] : []), ...(view.owed > 0 ? [['Credit cards', 'cards', view.owed]] : []), [`Bills by ${shortDate(view.until)}`, 'brand', view.reserved, () => app.go('budget', 'bills')]];
@@ -91,7 +124,8 @@ export function Accounts({ app }) {
         <p class="lead">${view.accounts.filter((a) => a.counted).length} of ${view.accounts.length} accounts counted</p>
         <${ShareBar} parts=${parts.map(([, tone, amount]) => [tone, amount])} />
         <ul class="key">${parts.map(([name, tone, amount, open]) => { const inside = html`<i class=${tone} /><span class="grow">${name}</span><span class="num">${money(amount)}</span>`; return html`<li key=${name}>${open ? html`<button type="button" onClick=${open}>${inside}</button>` : inside}</li>`; })}</ul>
-        <p class="hint">Turn off money you are holding for someone else. It stays on your list${view.accounts.some(isCredit) ? '. A card you turn off is one that someone else pays.' : ', and what you can spend does not change.'}</p><//>
+        <p class="hint">Turn off money you are holding for someone else. It stays on your list${view.accounts.some(isCredit) ? '. A card you turn off is one that someone else pays.' : ', and what you can spend does not change.'}</p>
+        ${phone && html`<div class="account-actions"><${AccountActions} app=${app} /></div>`}<//>
     <div class="wallet">
       ${group('everyday', 'Everyday', view.loose, view.loose < 0 ? 'Spending recorded without an account' : 'Part of your balance with no account yet')}
       ${group('savings', 'Savings', view.loose_goals, 'Goal money. Edit the goal to choose where it is kept.')}

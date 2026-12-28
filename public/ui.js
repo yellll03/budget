@@ -3,6 +3,17 @@ import { Component, html, useEffect, useId, useRef, useState } from './react.js'
 import { ICONS } from './icons.js';
 import { amountProblem, money, moneyInput, parseMoney, symbol } from './format.js';
 
+// ---------- Screen ----------
+
+const small = window.matchMedia('(max-width: 699px)');
+
+/** Whether this is a phone-sized screen, for the few things that work differently there and not only look different. */
+export function usePhone() {
+  const [phone, setPhone] = useState(small.matches);
+  useEffect(() => { const change = () => setPhone(small.matches); small.addEventListener('change', change); return () => small.removeEventListener('change', change); }, []);
+  return phone;
+}
+
 // ---------- Server ----------
 
 let unsure = null; // the change whose answer never arrived
@@ -353,4 +364,12 @@ export function MultiSelect({ label, placeholder, groups, selected, onToggle, ex
       <div class="multi-end">${extra?.(() => setOpen(false))}<button type="button" class="small primary" onClick=${() => { setOpen(false); box.current.querySelector('button').focus(); }}>Done</button></div>
     </div>`}
   </div>`;
+}
+
+/** A long list starts with its first few items; the button brings the rest. It never appears for a single hidden item. */
+export function ShowFew({ list, first = 6, noun, children }) {
+  const [all, setAll] = useState(false);
+  const long = list.length > first + 1;
+  return html`${children(long && !all ? list.slice(0, first) : list)}
+    ${long && html`<button type="button" class="link show-all" aria-expanded=${all} onClick=${() => setAll(!all)}>${all ? 'Show Less' : `Show All ${list.length} ${noun}`}</button>`}`;
 }

@@ -5,7 +5,7 @@ import { amountProblem, dueIn, fullDate, money, parseMoney, shortDate, symbol } 
 import { addDays, addMonths, daysBetween, readDays } from './dates.js';
 import { JarDay, JarForm } from './jar.js';
 import { noticeGroups, noticesFor } from './notices.js';
-import { Reminders } from './pages.js';
+import { GoalCard, Reminders } from './pages.js';
 import { BalanceChart } from './balance.js';
 import { BillPicker } from './billpicker.js';
 import { INCOME_SOURCES, goalFields, goalName, nameOf, pairFields, pairOf, pairStart, payAmount, payFields, payReady, payStart, pick, picked } from './choices.js';
@@ -427,6 +427,7 @@ const SHEETS = {
   income: [(p) => (p.source?.id ? `Edit ${p.source.name}` : 'Add Income Source'), Income],
   autoplan: [() => 'Automatic Budget', AutoPlan], 'pay-came': [(p) => `Your ${p.entry.note} came in`, PayCame],
   receive: [(p) => `${p.source.name} received`, Receive],
+  'goal-view': [(p, app) => app.view.goals.find((g) => g.id === p.id)?.name ?? 'Goal', ({ app, id }) => { const g = app.view.goals.find((x) => x.id === id); return g ? html`<div class="goal-list goal-alone"><${GoalCard} app=${app} g=${g} alone /></div>` : html`<p>This goal was deleted.</p>`; }],
   goal: [(p) => (p.goal?.id ? `Edit ${p.goal.name}` : 'New Goal'), Goal],
   move: [(p) => (p.direction === 'in' ? `Set Aside for ${p.goal.name}` : `Withdraw from ${p.goal.name}`), Move],
   'set-aside': [(p) => (p.income ? 'Split Your Money' : 'Set Aside Savings'), SetAside],
